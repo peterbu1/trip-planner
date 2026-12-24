@@ -1,12 +1,12 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { parseFriendInput, stayOptions } from "../friend-input.ts";
-import { friends as sampleFriends, stays } from "../sample.ts";
-import { bestPlans, describeBlockers, explainNoPlan } from "../solver.ts";
-import type { Friend } from "../types.ts";
-
-const options = stayOptions(stays);
+import type { PublicState } from "../public-state.ts";
+import {
+  addFriendAction,
+  clearGroupAction,
+  loadSampleGroupAction,
+} from "../server/actions.ts";
 
 function Checkboxes({
   legend,
@@ -37,36 +37,31 @@ function Checkboxes({
   );
 }
 
-export function Planner() {
-  const [group, setGroup] = useState<Friend[]>([]);
+export function Planner({ initial }: { initial: PublicState }) {
+  const [state, setState] = useState(initial);
   const [error, setError] = useState("");
+  const options = { weekends: state.weekends, amenities: state.amenities };
+  const { friendNames, plans, blockers } = state;
 
-  const plans = bestPlans(stays, group);
-  const blockers =
-    plans.length === 0 ? describeBlockers(explainNoPlan(stays, group)) : [];
-
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
     const strings = (key: string) =>
       data.getAll(key).filter((v): v is string => typeof v === "string");
-    const result = parseFriendInput(
-      {
-        name: String(data.get("name") ?? ""),
-        budget: String(data.get("budget") ?? ""),
-        weekends: strings("weekends"),
-        mustHaves: strings("mustHaves"),
-        niceToHaves: strings("niceToHaves"),
-      },
-      options,
-    );
+    const result = await addFriendAction({
+      name: String(data.get("name") ?? ""),
+      budget: String(data.get("budget") ?? ""),
+      weekends: strings("weekends"),
+      mustHaves: strings("mustHaves"),
+      niceToHaves: strings("niceToHaves"),
+    });
     if (!result.ok) {
       setError(result.error);
       return;
     }
     setError("");
-    setGroup((current) => [...current, result.friend]);
+    setState(result.state);
     form.reset();
   }
 
@@ -109,8 +104,8 @@ export function Planner() {
         <p>
           <button
             type="button"
-            onClick={() => {
-              setGroup(sampleFriends);
+            onClick={async () => {
+              setState(await loadSampleGroupAction());
               setError("");
             }}
           >
@@ -118,8 +113,8 @@ export function Planner() {
           </button>{" "}
           <button
             type="button"
-            onClick={() => {
-              setGroup([]);
+            onClick={async () => {
+              setState(await clearGroupAction());
               setError("");
             }}
           >
@@ -129,11 +124,11 @@ export function Planner() {
       </section>
 
       <section>
-        <h2>Group ({group.length})</h2>
+        <h2>Group ({friendNames.length})</h2>
         <ul aria-label="Friends">
-          {group.map((friend, i) => (
+          {friendNames.map((name, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: names may repeat
-            <li key={`${friend.name}-${i}`}>{friend.name}</li>
+            <li key={`${name}-${i}`}>{name}</li>
           ))}
         </ul>
       </section>

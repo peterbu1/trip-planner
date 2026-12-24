@@ -12,6 +12,12 @@ npm install
 npm run demo
 ```
 
+## Web app and database
+
+`npm run dev` starts the web app. The group is saved in a database. With no
+setup it uses PGlite and keeps files in `.data/`. Set `DATABASE_URL` to use
+PostgreSQL instead. Migrations run on start.
+
 ## What works today
 
 A checker that enforces dates, budgets, beds and must-haves, and ranks up to
