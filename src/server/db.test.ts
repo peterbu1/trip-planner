@@ -1,5 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { chooseKind, connect, connectInMemory } from "./db.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { chooseKind, connect, connectInMemory, getDb } from "./db.ts";
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("getDb", () => {
+  it("tries again after a failed connection", async () => {
+    // Nothing listens on port 1, so this connection is refused.
+    vi.stubEnv("DATABASE_URL", "postgres://u:p@127.0.0.1:1/trips");
+    await expect(getDb()).rejects.toThrow();
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("PGLITE_DATA_DIR", "memory://");
+    await expect(getDb()).resolves.toBeDefined();
+  });
+});
 
 describe("connect", () => {
   it("uses PGlite when there is no URL", async () => {

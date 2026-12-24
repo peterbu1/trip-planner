@@ -1,12 +1,14 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
 
-// Browser code must not import src/server. The one exception is a file that
-// starts with "use server": Next turns it into remote calls, not bundled code.
+// Browser code must not import src/server. The one exception is the actions
+// file: it starts with "use server", so Next turns it into remote calls.
 
 export type Sources = Map<string, string>;
 
-const importPattern = /(?:from|import)\s*["']([^"']+)["']/g;
+// Matches `from "x"`, `import "x"` and `import("x")`.
+const importPattern = /(?:from|import)\s*(?:\(\s*)?["'`]([^"'`]+)["'`]/g;
+const actionsFile = "src/server/actions.ts";
 
 function isClientFile(source: string): boolean {
   return /^\s*(?:\/\/[^\n]*\n\s*)*["']use client["']/.test(source);
@@ -46,7 +48,10 @@ export function findBoundaryViolations(sources: Sources): string[] {
       if (target === undefined) continue;
       if (!inServer(target)) {
         queue.push(target);
-      } else if (!isUseServerFile(sources.get(target) ?? "")) {
+      } else if (
+        target !== actionsFile ||
+        !isUseServerFile(sources.get(target) ?? "")
+      ) {
         violations.push(`${path} imports ${target}`);
       }
     }

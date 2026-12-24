@@ -115,6 +115,15 @@ describe("friends and stays", () => {
     expect(await listFriends(connection.db, one.id)).toEqual([robin]);
   });
 
+  it("creates only one trip when first requests arrive together", async () => {
+    const [a, b] = await Promise.all([
+      ensureTrip(connection.db),
+      ensureTrip(connection.db),
+    ]);
+    expect(b).toEqual(a);
+    expect(await listTrips(connection.db)).toHaveLength(1);
+  });
+
   it("loads the sample group, replacing whoever was there", async () => {
     const trip = await ensureTrip(connection.db);
     await addFriend(connection.db, trip.id, robin);

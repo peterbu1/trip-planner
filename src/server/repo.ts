@@ -1,5 +1,5 @@
 import "server-only";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { stayOptions } from "../friend-input.ts";
 import type { PublicState } from "../public-state.ts";
 import { friends as sampleFriends, stays as sampleStays } from "../sample.ts";
@@ -142,16 +142,23 @@ export async function listCostItems(
 
 // The one trip the app has for now. Created, with the sample stays, on first use.
 export async function ensureTrip(db: Db): Promise<Trip> {
-  const [existing] = await listTrips(db);
-  if (existing) return existing;
-  const trip = await createTrip(db, defaultTrip);
-  await addStays(db, trip.id, sampleStays);
-  return trip;
+  return db.transaction(async (tx) => {
+    // Makes a second first request wait, so only one trip is ever created.
+    await tx.execute(sql`select pg_advisory_xact_lock(1)`);
+    const [existing] = await listTrips(tx);
+    if (existing) return existing;
+    const trip = await createTrip(tx, defaultTrip);
+    await addStays(tx, trip.id, sampleStays);
+    return trip;
+  });
 }
 
 export async function loadSampleGroup(db: Db, tripId: number): Promise<void> {
-  await removeAllFriends(db, tripId);
-  await addFriends(db, tripId, sampleFriends);
+  // All or nothing: a failed insert keeps the group that was there.
+  await db.transaction(async (tx) => {
+    await removeAllFriends(tx, tripId);
+    await addFriends(tx, tripId, sampleFriends);
+  });
 }
 
 // Solves with the stored private limits. The result holds only public data.

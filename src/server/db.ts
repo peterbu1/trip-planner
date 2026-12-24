@@ -65,6 +65,10 @@ export function getDb(): Promise<Db> {
   globalForDb.tripPlannerDb ??= connect({
     url: process.env.DATABASE_URL || undefined,
     dataDir: process.env.PGLITE_DATA_DIR || undefined,
+  }).catch((error: unknown) => {
+    // Forget a failed attempt, so the next request tries again.
+    globalForDb.tripPlannerDb = undefined;
+    throw error;
   });
   return globalForDb.tripPlannerDb.then((connection) => connection.db);
 }

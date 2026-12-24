@@ -49,6 +49,28 @@ describe("server boundary", () => {
       ]);
     });
 
+    it("catches a dynamic import", () => {
+      const sources = new Map(server).set(
+        "src/app/bad.tsx",
+        '"use client";\nconst m = () => import("../server/repo.ts");\n',
+      );
+      expect(findBoundaryViolations(sources)).toEqual([
+        "src/app/bad.tsx imports src/server/repo.ts",
+      ]);
+    });
+
+    it("exempts only the actions file, not any use-server file", () => {
+      const sources = new Map(server)
+        .set("src/server/other.ts", '"use server";\n')
+        .set(
+          "src/app/bad.tsx",
+          '"use client";\nimport "../server/other.ts";\n',
+        );
+      expect(findBoundaryViolations(sources)).toEqual([
+        "src/app/bad.tsx imports src/server/other.ts",
+      ]);
+    });
+
     it("allows server components and use-server actions", () => {
       const sources = new Map(server)
         .set("src/app/page.tsx", 'import { x } from "../server/repo.ts";\n')
