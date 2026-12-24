@@ -5,13 +5,16 @@ import {
   doublePrecision,
   integer,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
+import { costCategories } from "../cost.ts";
+import type { CostCategory } from "../types.ts";
 
-export const costCategories = ["travel", "food", "activity", "other"] as const;
-export type CostCategory = (typeof costCategories)[number];
+export type { CostCategory };
+export { costCategories };
 
 // The four tables below are the ones Better Auth expects. We store no
 // passwords: sign-in is by Google or an emailed link.
@@ -120,4 +123,19 @@ export const costItems = pgTable(
       sql`${table.category} in ('travel', 'food', 'activity', 'other')`,
     ),
   ],
+);
+
+// Which optional cost items each friend pays for. Private, like a budget: only
+// server code may read this table. Deleting either side removes the row.
+export const friendCostOptIns = pgTable(
+  "friend_cost_opt_ins",
+  {
+    friendId: integer("friend_id")
+      .notNull()
+      .references(() => friends.id, { onDelete: "cascade" }),
+    costItemId: integer("cost_item_id")
+      .notNull()
+      .references(() => costItems.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.friendId, table.costItemId] })],
 );

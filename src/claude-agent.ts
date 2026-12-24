@@ -5,7 +5,8 @@ import {
   type Proposal,
   ScriptedAgent,
 } from "./agent.ts";
-import { breaksLimits, pricePerPerson } from "./solver.ts";
+import { noCosts, tripCost } from "./cost.ts";
+import { breaksLimits } from "./solver.ts";
 import type { Friend } from "./types.ts";
 
 // How the model is called and what it costs:
@@ -41,14 +42,14 @@ export class CallCounter {
 
 export type PriceLevel = "comfortable" | "a stretch" | "near the limit";
 
-// Code turns price against budget into a level, so the budget is never sent.
-// Returns undefined when the price is over budget.
+// Code turns the friend's whole-trip cost against their budget into a level,
+// so the budget is never sent. Returns undefined when the cost is over budget.
 export function priceLevel(
-  perPerson: number,
+  cost: number,
   budget: number,
 ): PriceLevel | undefined {
-  if (!(budget > 0) || perPerson > budget) return undefined;
-  const share = perPerson / budget;
+  if (!(budget > 0) || cost > budget) return undefined;
+  const share = cost / budget;
   if (share <= 0.7) return "comfortable";
   if (share <= 0.9) return "a stretch";
   return "near the limit";
@@ -108,11 +109,13 @@ export class ClaudeAgent implements FriendAgent {
   async respond(proposal: Proposal): Promise<AgentResponse> {
     const { stay, groupSize } = proposal;
     // Code decides hard limits. Over budget ends here with no model call.
-    const blockers = breaksLimits(stay, this.#friend, groupSize);
+    const costs = proposal.costs ?? noCosts;
+    const blockers = breaksLimits(stay, this.#friend, groupSize, costs);
     if (blockers.length > 0) return { accept: false, blockers, missing: [] };
 
+    // The level comes from this friend's whole-trip cost, not the stay alone.
     const level = priceLevel(
-      pricePerPerson(stay, groupSize),
+      tripCost(stay, costs, this.#friend, groupSize),
       this.#friend.maxBudget,
     );
     if (level === undefined || !this.#counter.take()) {

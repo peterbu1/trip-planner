@@ -27,8 +27,15 @@ simulated friends.
   `npm run demo -- --agent claude` (needs `ANTHROPIC_API_KEY`). It makes at
   most 200 model calls per run (claude-haiku-5-5), none for a stay that
   breaks a hard limit, and sends only a price level, nice-to-haves and the
-  stay. CLI only; `simulate` and the web app use the scripted agent.
-- `src/sample.ts` holds made-up friends and stays
+  stay. The price level comes from the friend's whole-trip cost (stay plus
+  extras), never item names or amounts. CLI only; `simulate` and the web app
+  use the scripted agent.
+- `src/cost.ts` works out what one friend pays for the whole trip: their
+  share of the stay and shared items, per-person items, and the optional
+  items they opted into. `src/cost-input.ts` checks typed-in cost items.
+  A shared amount is the group total; a per-person amount is what each pays.
+  Plans show only the common price, never one person's total.
+- `src/sample.ts` holds made-up friends, stays and cost items
 - `src/cli.ts` prints the result
 - `src/simulate-groups.ts` makes seeded random groups; `src/measure.ts`
   measures and formats results; `src/simulation.ts` runs them;

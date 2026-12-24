@@ -1,6 +1,6 @@
 import type { FriendAgent } from "./agent.ts";
+import { commonCost, noCosts, type TripCosts } from "./cost.ts";
 import type { Compromise } from "./solver.ts";
-import { pricePerPerson } from "./solver.ts";
 import type { Stay } from "./types.ts";
 
 export const defaultMaxRounds = 3;
@@ -18,6 +18,8 @@ export type Outcome =
 
 export interface NegotiateOptions {
   maxRounds?: number;
+  // Trip extras, so agents judge the whole trip. Shown price is the common part.
+  costs?: TripCosts;
 }
 
 // The mediator only sees what agents return. `verify` is the solver's check,
@@ -34,6 +36,9 @@ export async function negotiate(
     ? Math.max(0, Math.floor(requested))
     : defaultMaxRounds;
   if (agents.length === 0) return { status: "none", rounds: 0 };
+  const costs = options.costs ?? noCosts;
+  // Agents get costs only when the caller supplied them.
+  const extra = options.costs ? { costs } : {};
 
   const candidates = [...stays].sort(
     (a, b) => a.totalPrice - b.totalPrice || a.name.localeCompare(b.name),
@@ -48,7 +53,7 @@ export async function negotiate(
       if (dropped.has(stay)) continue;
       const responses = await Promise.all(
         agents.map((agent) =>
-          agent.respond({ stay, groupSize: agents.length, round }),
+          agent.respond({ stay, groupSize: agents.length, round, ...extra }),
         ),
       );
       let allAccept = true;
@@ -74,7 +79,7 @@ export async function negotiate(
       return {
         status: "agreed",
         stay,
-        pricePerPerson: pricePerPerson(stay, agents.length),
+        pricePerPerson: commonCost(stay, costs, agents.length),
         rounds: round + 1,
         compromises,
       };

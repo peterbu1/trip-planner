@@ -32,6 +32,9 @@ vi.mock("./session.ts", () => ({
 }));
 
 const {
+  addCostItemAction,
+  editCostItemAction,
+  removeCostItemAction,
   addFriendAction,
   clearGroupAction,
   deleteAccountAction,
@@ -74,6 +77,117 @@ describe("signed out", () => {
     await expect(signOutAction()).rejects.toBeInstanceOf(Redirected);
     expect(await listTrips(connection.db, "a")).toEqual([]);
     expect(await listTrips(connection.db, "b")).toEqual([]);
+  });
+});
+
+const dinner = {
+  name: "Dinner",
+  category: "food",
+  amount: "300",
+  perPerson: false,
+  optional: true,
+};
+
+describe("cost items", () => {
+  it("rejects every cost action when signed out", async () => {
+    await expect(addCostItemAction(dinner)).rejects.toBeInstanceOf(Redirected);
+    await expect(editCostItemAction(1, dinner)).rejects.toBeInstanceOf(
+      Redirected,
+    );
+    await expect(removeCostItemAction(1)).rejects.toBeInstanceOf(Redirected);
+  });
+
+  it("adds, edits and removes items on the signed-in user's trip", async () => {
+    state.userId = "a";
+    const added = await addCostItemAction(dinner);
+    expect(added.ok).toBe(true);
+    const item = (added.ok ? added.state.costItems : []).find(
+      (i) => i.name === "Dinner",
+    );
+    expect(item).toMatchObject({ amount: 300, optional: true });
+    const id = item?.id as number;
+
+    const edited = await editCostItemAction(id, { ...dinner, amount: "450" });
+    expect(
+      edited.ok && edited.state.costItems.find((i) => i.id === id),
+    ).toMatchObject({ amount: 450 });
+
+    const removed = await removeCostItemAction(id);
+    expect(removed.ok && removed.state.costItems.some((i) => i.id === id)).toBe(
+      false,
+    );
+  });
+
+  it("reports invalid input and changes nothing", async () => {
+    state.userId = "a";
+    const before = (await loadState()).costItems;
+    const result = await addCostItemAction({ ...dinner, amount: "-3" });
+    expect(result.ok).toBe(false);
+    expect((await loadState()).costItems).toEqual(before);
+  });
+
+  it("does not let another user edit or remove an item", async () => {
+    state.userId = "a";
+    const added = await addCostItemAction(dinner);
+    const id = (added.ok ? added.state.costItems : []).find(
+      (i) => i.name === "Dinner",
+    )?.id as number;
+
+    state.userId = "b";
+    await loadState();
+    const edit = await editCostItemAction(id, { ...dinner, amount: "1" });
+    expect(edit.ok).toBe(false);
+    const remove = await removeCostItemAction(id);
+    expect(remove.ok).toBe(false);
+
+    state.userId = "a";
+    expect(
+      (await loadState()).costItems.find((i) => i.id === id),
+    ).toMatchObject({ amount: 300 });
+  });
+
+  it("does not let a friend opt into another user's item", async () => {
+    state.userId = "a";
+    const added = await addCostItemAction(dinner);
+    const id = (added.ok ? added.state.costItems : []).find(
+      (i) => i.name === "Dinner",
+    )?.id as number;
+
+    state.userId = "b";
+    await loadState();
+    const base = { ...raw, budget: "100" } as never;
+    // The same friend is fine without the foreign opt-in.
+    expect((await addFriendAction({ ...(base as object) } as never)).ok).toBe(
+      true,
+    );
+    await clearGroupAction();
+    const result = await addFriendAction({
+      ...(base as object),
+      optIns: [id],
+    } as never);
+    expect(result).toEqual({ ok: false, error: "Pick extras from the list." });
+    expect((await loadState()).friendNames).toEqual([]);
+  });
+
+  it("stores opt-ins privately and never returns them or totals", async () => {
+    state.userId = "a";
+    const added = await addCostItemAction(dinner);
+    const id = (added.ok ? added.state.costItems : []).find(
+      (i) => i.name === "Dinner",
+    )?.id as number;
+    const result = await addFriendAction({
+      ...raw,
+      budget: "424242",
+      optIns: [id],
+    } as never);
+    expect(result.ok).toBe(true);
+    const [trip] = await listTrips(connection.db, "a");
+    const [stored] = await listFriends(connection.db, trip.id);
+    expect(stored?.optIns).toEqual([id]);
+    const text = JSON.stringify(result);
+    expect(text).not.toContain("optIns");
+    expect(text).not.toContain("424242");
+    expect(text).not.toContain("maxBudget");
   });
 });
 

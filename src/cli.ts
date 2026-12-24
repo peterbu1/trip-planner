@@ -5,8 +5,9 @@ import {
   createAnthropicClient,
   defaultModel,
 } from "./claude-agent.ts";
+import { costsFor } from "./cost.ts";
 import { formatOutcome, negotiate } from "./mediator.ts";
-import { friends, stays } from "./sample.ts";
+import { costItems, friends, stays } from "./sample.ts";
 import {
   bestPlans,
   describeBlockers,
@@ -34,14 +35,20 @@ function chooseAgents(): FriendAgent[] {
 }
 
 const agents = chooseAgents();
-const outcome = await negotiate(stays, agents, (stay) =>
-  isFeasible(stay, friends),
+const outcome = await negotiate(
+  stays,
+  agents,
+  (stay) => isFeasible(stay, friends, costItems),
+  { costs: costsFor(costItems, friends) },
 );
 console.log(
-  formatOutcome(outcome, describeBlockers(explainNoPlan(stays, friends))),
+  formatOutcome(
+    outcome,
+    describeBlockers(explainNoPlan(stays, friends, costItems)),
+  ),
 );
 
-for (const [i, plan] of bestPlans(stays, friends).entries()) {
+for (const [i, plan] of bestPlans(stays, friends, 3, costItems).entries()) {
   console.log(
     `\nOption ${i + 1}: ${plan.stay}, ${plan.weekend}, $${plan.pricePerPerson} each`,
   );

@@ -85,3 +85,64 @@ test("explains when no plan works", async ({ page }) => {
   );
   await expect(page.getByLabel("No plan")).toContainText("(price)");
 });
+
+test("adds, edits and removes a cost item", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  const items = page.getByRole("list", { name: "Trip cost list" });
+  await page.getByLabel("Cost item").fill("Firewood");
+  await page.getByLabel("Amount").fill("80");
+  await page.getByRole("button", { name: "Add cost" }).click();
+  await expect(items).toContainText("Firewood");
+  await expect(items).toContainText("$80");
+
+  await page.getByRole("button", { name: "Edit Firewood" }).click();
+  await page.getByLabel("Amount").fill("95");
+  await page.getByRole("button", { name: "Save cost" }).click();
+  await expect(items).toContainText("$95");
+  await expect(items).not.toContainText("$80");
+
+  await page.getByRole("button", { name: "Remove Firewood" }).click();
+  await expect(items).not.toContainText("Firewood");
+});
+
+test("a cost item with a bad amount shows an error", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Cost item").fill("Firewood");
+  await page.getByLabel("Amount").fill("0");
+  await page.getByRole("button", { name: "Add cost" }).click();
+  await expect(page.locator("form [role=alert]")).toHaveText(
+    "Enter an amount greater than zero.",
+  );
+});
+
+test("opting into an optional extra counts toward that friend's budget", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Cost item").fill("Spa day");
+  await page.getByLabel("Amount").fill("9999");
+  await page.getByLabel("Paid by each person").check();
+  await page.getByLabel("Optional", { exact: true }).check();
+  await page.getByRole("button", { name: "Add cost" }).click();
+  await expect(page.getByLabel("Opt in: Spa day")).toBeVisible();
+
+  // Not opted in: the spa does not rule anything out.
+  await page.getByLabel("Name").fill("Robin");
+  await page.getByLabel("Max budget").fill("5000");
+  await page.getByLabel("Weekend: June 12").check();
+  await page.getByRole("button", { name: "Add friend" }).click();
+  const plans = page.getByRole("list", { name: "Plans" }).locator("> li");
+  await expect(plans.first()).toContainText("each");
+
+  // Opted in: the same budget no longer covers the trip.
+  await page.getByLabel("Name").fill("Sam");
+  await page.getByLabel("Max budget").fill("5000");
+  await page.getByLabel("Weekend: June 12").check();
+  await page.getByLabel("Opt in: Spa day").check();
+  await page.getByRole("button", { name: "Add friend" }).click();
+  await expect(page.getByLabel("No plan")).toContainText("(price)");
+  await expect(page.locator("body")).not.toContainText("5000");
+});
