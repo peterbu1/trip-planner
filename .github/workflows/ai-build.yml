@@ -42,6 +42,6 @@ jobs:
             includes "Closes #${{ github.event.issue.number }}". If you are
             blocked, stop and explain why.
           claude_args: |
-            --max-turns 120
+            --max-turns 200
             --permission-mode acceptEdits
             --allowedTools "Read,Grep,Glob,Edit,Write,Bash(npm run:*),Bash(git:*),Bash(gh issue view:*),Bash(gh pr create:*)"
