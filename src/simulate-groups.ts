@@ -1,4 +1,5 @@
-import type { Friend, Stay } from "./types.ts";
+import { costsFor, tripCost } from "./cost.ts";
+import type { CostCategory, CostItem, Friend, Stay } from "./types.ts";
 
 // Every name and amenity here is made up.
 export type Rng = () => number;
@@ -60,7 +61,16 @@ export const bounds = {
 export interface Group {
   friends: Friend[];
   stays: Stay[];
+  items: CostItem[];
 }
+
+const itemNames: [string, CostCategory][] = [
+  ["Groceries", "food"],
+  ["Gas", "travel"],
+  ["Group dinner", "food"],
+  ["Boat tour", "activity"],
+  ["Firewood", "other"],
+];
 
 const int = (rng: Rng, min: number, max: number) =>
   min + Math.floor(rng() * (max - min + 1));
@@ -112,6 +122,21 @@ export function generateGroup(
     beds: int(rng, 4, 14),
     amenities: pick(rng, amenityPool, int(rng, 1, amenityPool.length)),
   }));
+  const items: CostItem[] = pick(rng, itemNames, int(rng, 0, 3)).map(
+    ([name, category], i) => ({
+      id: i + 1,
+      name,
+      category,
+      amount: int(rng, 2, 30) * 10,
+      perPerson: rng() < 0.5,
+      optional: rng() < 0.5,
+    }),
+  );
+  for (const f of friends) {
+    f.optIns = items
+      .filter((item) => item.optional && rng() < 0.5)
+      .map((item) => item.id);
+  }
   const planted = stays[int(rng, 0, stays.length - 1)] as Stay;
   if (rng() < feasibleRate) {
     const cheapest = Math.min(...friends.map((f) => f.maxBudget));
@@ -128,6 +153,14 @@ export function generateGroup(
         if (!planted.amenities.includes(m)) planted.amenities.push(m);
       }
     }
+    // The budget covers the whole trip, so lift any budget the extras exceed.
+    const costs = costsFor(items, friends);
+    for (const f of friends) {
+      f.maxBudget = Math.max(
+        f.maxBudget,
+        tripCost(planted, costs, f, friends.length),
+      );
+    }
   }
-  return { friends, stays };
+  return { friends, stays, items };
 }

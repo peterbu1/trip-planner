@@ -1,4 +1,11 @@
-import type { Friend, Stay } from "./types.ts";
+import {
+  commonCost,
+  costsFor,
+  noCosts,
+  type TripCosts,
+  tripCost,
+} from "./cost.ts";
+import type { CostItem, Friend, Stay } from "./types.ts";
 
 export interface Compromise {
   name: string;
@@ -22,11 +29,12 @@ export type LimitKind = "dates" | "price" | "beds" | "mustHaves";
 // Each check judges one kind of hard limit for one friend.
 const checks: Record<
   LimitKind,
-  (stay: Stay, friend: Friend, people: number) => boolean
+  (stay: Stay, friend: Friend, people: number, costs: TripCosts) => boolean
 > = {
   dates: (stay, friend) => friend.availableWeekends.includes(stay.weekend),
-  price: (stay, friend, people) =>
-    pricePerPerson(stay, people) <= friend.maxBudget,
+  // The budget covers the whole trip, not only the stay.
+  price: (stay, friend, people, costs) =>
+    tripCost(stay, costs, friend, people) <= friend.maxBudget,
   beds: (stay, _friend, people) => stay.beds >= people,
   mustHaves: (stay, friend) =>
     friend.mustHaves.every((m) => stay.amenities.includes(m)),
@@ -38,8 +46,9 @@ function groupMeets(
   kind: LimitKind,
   stay: Stay,
   friends: readonly Friend[],
+  costs: TripCosts,
 ): boolean {
-  return friends.every((f) => checks[kind](stay, f, friends.length));
+  return friends.every((f) => checks[kind](stay, f, friends.length, costs));
 }
 
 // The kinds of hard limit a stay breaks for one friend. Empty means it is fine.
@@ -48,15 +57,23 @@ export function breaksLimits(
   stay: Stay,
   friend: Friend,
   groupSize: number,
+  costs: TripCosts = noCosts,
 ): LimitKind[] {
   if (!(groupSize > 0)) return [...limitKinds];
-  return limitKinds.filter((kind) => !checks[kind](stay, friend, groupSize));
+  return limitKinds.filter(
+    (kind) => !checks[kind](stay, friend, groupSize, costs),
+  );
 }
 
 // Hard limits are checked by code, so no agent can agree to something impossible.
-export function isFeasible(stay: Stay, friends: readonly Friend[]): boolean {
+export function isFeasible(
+  stay: Stay,
+  friends: readonly Friend[],
+  items: readonly CostItem[] = [],
+): boolean {
   if (friends.length === 0) return false;
-  return limitKinds.every((kind) => groupMeets(kind, stay, friends));
+  const costs = costsFor(items, friends);
+  return limitKinds.every((kind) => groupMeets(kind, stay, friends, costs));
 }
 
 // The only friend data here is required amenity names, never tied to a person.
@@ -71,14 +88,16 @@ export type NoPlanReason =
 export function explainNoPlan(
   stays: readonly Stay[],
   friends: readonly Friend[],
+  items: readonly CostItem[] = [],
 ): NoPlanReason {
   if (friends.length === 0) return { kind: "no-friends" };
   if (stays.length === 0) return { kind: "no-stays" };
-  if (stays.some((stay) => isFeasible(stay, friends))) {
+  if (stays.some((stay) => isFeasible(stay, friends, items))) {
     return { kind: "feasible" };
   }
+  const costs = costsFor(items, friends);
   const limits = limitKinds.filter(
-    (kind) => !stays.some((stay) => groupMeets(kind, stay, friends)),
+    (kind) => !stays.some((stay) => groupMeets(kind, stay, friends, costs)),
   );
   const solo = friends.length === 1;
   if (limits.length === 0) return { kind: "combination", solo };
@@ -90,7 +109,8 @@ export function explainNoPlan(
 
 const blockerText: Record<LimitKind, string> = {
   dates: "No stay is on a weekend that works for everyone (dates).",
-  price: "Every stay costs more than the group can pay (price).",
+  price:
+    "Every stay costs more than the group can pay for the whole trip (price).",
   beds: "No stay has enough beds for the group (beds).",
   mustHaves: "No stay has every required amenity (must-haves).",
 };
@@ -141,18 +161,21 @@ export function bestPlans(
   stays: readonly Stay[],
   friends: readonly Friend[],
   limit = 3,
+  items: readonly CostItem[] = [],
 ): Plan[] {
+  const costs = costsFor(items, friends);
   const worst = (plan: Plan) =>
     Math.max(0, ...plan.compromises.map((c) => c.missing.length));
   const total = (plan: Plan) =>
     plan.compromises.reduce((sum, c) => sum + c.missing.length, 0);
 
   return stays
-    .filter((stay) => isFeasible(stay, friends))
+    .filter((stay) => isFeasible(stay, friends, items))
     .map((stay) => ({
       stay: stay.name,
       weekend: stay.weekend,
-      pricePerPerson: pricePerPerson(stay, friends.length),
+      // What everyone pays alike. Never one friend's own total.
+      pricePerPerson: commonCost(stay, costs, friends.length),
       compromises: compromisesFor(stay, friends),
     }))
     .sort(

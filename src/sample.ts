@@ -1,4 +1,4 @@
-import type { Friend, Stay } from "./types.ts";
+import type { CostItem, Friend, Stay } from "./types.ts";
 
 // Every person, price and house here is made up.
 const names = [
@@ -22,7 +22,38 @@ export const friends: Friend[] = names.map((name, i) => ({
   availableWeekends: i % 3 === 0 ? ["June 12"] : ["June 12", "June 19"],
   mustHaves: i === 2 ? ["parking"] : [],
   niceToHaves: i % 2 === 0 ? ["hot tub"] : ["game room"],
+  // The friends with bigger budgets join both optional extras.
+  ...(i % 4 >= 2 ? { optIns: [2, 3] } : {}),
 }));
+
+// Made-up extras. Ids here are only for the command line and tests: the app
+// gives its own ids when it stores them and maps opt-ins by name.
+export const costItems: CostItem[] = [
+  {
+    id: 1,
+    name: "Groceries",
+    category: "food",
+    amount: 240,
+    perPerson: false,
+    optional: false,
+  },
+  {
+    id: 2,
+    name: "Group dinner",
+    category: "food",
+    amount: 240,
+    perPerson: false,
+    optional: true,
+  },
+  {
+    id: 3,
+    name: "Kayak rental",
+    category: "activity",
+    amount: 30,
+    perPerson: true,
+    optional: true,
+  },
+];
 
 export const stays: Stay[] = [
   {

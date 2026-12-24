@@ -1,14 +1,19 @@
 import "server-only";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { NewCostItem } from "../cost-input.ts";
 import { stayOptions } from "../friend-input.ts";
 import type { PublicState } from "../public-state.ts";
-import { friends as sampleFriends, stays as sampleStays } from "../sample.ts";
+import {
+  costItems as sampleCostItems,
+  friends as sampleFriends,
+  stays as sampleStays,
+} from "../sample.ts";
 import { bestPlans, describeBlockers, explainNoPlan } from "../solver.ts";
-import type { Friend, Stay } from "../types.ts";
+import type { CostItem, Friend, Stay } from "../types.ts";
 import type { Db } from "./db.ts";
 import {
-  type CostCategory,
   costItems,
+  friendCostOptIns,
   friends,
   stays,
   trips,
@@ -26,14 +31,6 @@ export interface NewTrip {
   name: string;
   destination: string;
   styles?: string[];
-}
-
-export interface CostItem {
-  name: string;
-  category: CostCategory;
-  amount: number;
-  perPerson: boolean;
-  optional: boolean;
 }
 
 export const defaultTrip: NewTrip = {
@@ -97,12 +94,35 @@ export async function listStays(db: Db, tripId: number): Promise<Stay[]> {
   }));
 }
 
+// Opt-ins that name an item outside this trip's optional items are dropped,
+// so a friend can never be tied to another trip's items.
 export async function addFriend(
   db: Db,
   tripId: number,
   friend: Friend,
 ): Promise<void> {
-  await db.insert(friends).values({ ...friend, tripId });
+  const { optIns = [], ...rest } = friend;
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(friends)
+      .values({ ...rest, tripId })
+      .returning({ id: friends.id });
+    if (!row || optIns.length === 0) return;
+    const valid = await tx
+      .select({ id: costItems.id })
+      .from(costItems)
+      .where(
+        and(
+          eq(costItems.tripId, tripId),
+          eq(costItems.optional, true),
+          inArray(costItems.id, optIns),
+        ),
+      );
+    if (valid.length === 0) return;
+    await tx
+      .insert(friendCostOptIns)
+      .values(valid.map(({ id }) => ({ friendId: row.id, costItemId: id })));
+  });
 }
 
 export async function addFriends(
@@ -110,8 +130,7 @@ export async function addFriends(
   tripId: number,
   list: readonly Friend[],
 ): Promise<void> {
-  if (list.length === 0) return;
-  await db.insert(friends).values(list.map((f) => ({ ...f, tripId })));
+  for (const friend of list) await addFriend(db, tripId, friend);
 }
 
 // Private limits come out here. Only server code may call this.
@@ -121,12 +140,28 @@ export async function listFriends(db: Db, tripId: number): Promise<Friend[]> {
     .from(friends)
     .where(eq(friends.tripId, tripId))
     .orderBy(asc(friends.id));
+  const optInRows = await db
+    .select({
+      friendId: friendCostOptIns.friendId,
+      costItemId: friendCostOptIns.costItemId,
+    })
+    .from(friendCostOptIns)
+    .innerJoin(friends, eq(friends.id, friendCostOptIns.friendId))
+    .where(eq(friends.tripId, tripId))
+    .orderBy(asc(friendCostOptIns.costItemId));
+  const optInsOf = (friendId: number) => {
+    const ids = optInRows
+      .filter((o) => o.friendId === friendId)
+      .map((o) => o.costItemId);
+    return ids.length > 0 ? { optIns: ids } : {};
+  };
   return rows.map((row) => ({
     name: row.name,
     maxBudget: row.maxBudget,
     availableWeekends: row.availableWeekends,
     mustHaves: row.mustHaves,
     niceToHaves: row.niceToHaves,
+    ...optInsOf(row.id),
   }));
 }
 
@@ -137,9 +172,37 @@ export async function removeAllFriends(db: Db, tripId: number): Promise<void> {
 export async function addCostItem(
   db: Db,
   tripId: number,
-  item: CostItem,
+  item: NewCostItem,
 ): Promise<void> {
   await db.insert(costItems).values({ ...item, tripId });
+}
+
+// Both look the item up by its trip too, so one trip's call can never touch
+// another trip's item. They return false when nothing matched.
+export async function updateCostItem(
+  db: Db,
+  tripId: number,
+  id: number,
+  item: NewCostItem,
+): Promise<boolean> {
+  const rows = await db
+    .update(costItems)
+    .set(item)
+    .where(and(eq(costItems.id, id), eq(costItems.tripId, tripId)))
+    .returning({ id: costItems.id });
+  return rows.length > 0;
+}
+
+export async function removeCostItem(
+  db: Db,
+  tripId: number,
+  id: number,
+): Promise<boolean> {
+  const rows = await db
+    .delete(costItems)
+    .where(and(eq(costItems.id, id), eq(costItems.tripId, tripId)))
+    .returning({ id: costItems.id });
+  return rows.length > 0;
 }
 
 export async function listCostItems(
@@ -151,7 +214,8 @@ export async function listCostItems(
     .from(costItems)
     .where(eq(costItems.tripId, tripId))
     .orderBy(asc(costItems.id));
-  return rows.map(({ name, category, amount, perPerson, optional }) => ({
+  return rows.map(({ id, name, category, amount, perPerson, optional }) => ({
+    id,
     name,
     category,
     amount,
@@ -170,6 +234,9 @@ export async function ensureTrip(db: Db, userId: string): Promise<Trip> {
     if (existing) return existing;
     const trip = await createTrip(tx, userId, defaultTrip);
     await addStays(tx, trip.id, sampleStays);
+    for (const { id: _id, ...item } of sampleCostItems) {
+      await addCostItem(tx, trip.id, item);
+    }
     return trip;
   });
 }
@@ -178,19 +245,36 @@ export async function loadSampleGroup(db: Db, tripId: number): Promise<void> {
   // All or nothing: a failed insert keeps the group that was there.
   await db.transaction(async (tx) => {
     await removeAllFriends(tx, tripId);
-    await addFriends(tx, tripId, sampleFriends);
+    // Sample opt-ins name sample ids. Map them to this trip's items by name.
+    const mine = await listCostItems(tx, tripId);
+    const idFor = new Map<number, number>();
+    for (const sample of sampleCostItems) {
+      const match = mine.find((item) => item.name === sample.name);
+      if (match) idFor.set(sample.id, match.id);
+    }
+    await addFriends(
+      tx,
+      tripId,
+      sampleFriends.map((f) => ({
+        ...f,
+        optIns: (f.optIns ?? []).flatMap((id) => idFor.get(id) ?? []),
+      })),
+    );
   });
 }
 
 // Solves with the stored private limits. The result holds only public data.
 export async function publicState(db: Db, trip: Trip): Promise<PublicState> {
-  const [group, options] = await Promise.all([
+  const [group, options, items] = await Promise.all([
     listFriends(db, trip.id),
     listStays(db, trip.id),
+    listCostItems(db, trip.id),
   ]);
-  const plans = bestPlans(options, group);
+  const plans = bestPlans(options, group, 3, items);
   const blockers =
-    plans.length === 0 ? describeBlockers(explainNoPlan(options, group)) : [];
+    plans.length === 0
+      ? describeBlockers(explainNoPlan(options, group, items))
+      : [];
   const { weekends, amenities } = stayOptions(options);
   return {
     tripName: trip.name,
@@ -198,6 +282,7 @@ export async function publicState(db: Db, trip: Trip): Promise<PublicState> {
     friendNames: group.map((friend) => friend.name),
     weekends,
     amenities,
+    costItems: items,
     plans,
     blockers,
   };

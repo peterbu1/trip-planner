@@ -160,7 +160,9 @@ describe("cost items", () => {
       },
     ] as const;
     for (const item of items) await addCostItem(connection.db, trip.id, item);
-    expect(await listCostItems(connection.db, trip.id)).toEqual(items);
+    const stored = await listCostItems(connection.db, trip.id);
+    expect(stored.map(({ id: _id, ...rest }) => rest)).toEqual(items);
+    expect(new Set(stored.map((i) => i.id)).size).toBe(items.length);
   });
 
   it("rejects a category that is not allowed", async () => {
@@ -205,7 +207,16 @@ describe("public state", () => {
     const trip = await ensureTrip(connection.db, userId);
     await loadSampleGroup(connection.db, trip.id);
     const state = await publicState(connection.db, trip);
-    expect(state.plans).toEqual(bestPlans(sampleStays, sampleFriends));
+    // Same solver, with the stored friends and the trip's cost items.
+    expect(state.plans).toEqual(
+      bestPlans(
+        sampleStays,
+        await listFriends(connection.db, trip.id),
+        3,
+        await listCostItems(connection.db, trip.id),
+      ),
+    );
+    expect(state.plans.length).toBeGreaterThan(0);
     expect(state.friendNames).toEqual(sampleFriends.map((f) => f.name));
     expect(state.blockers).toEqual([]);
   });

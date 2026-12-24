@@ -1,3 +1,4 @@
+import type { TripCosts } from "./cost.ts";
 import { breaksLimits, type LimitKind } from "./solver.ts";
 import type { Friend, Stay } from "./types.ts";
 
@@ -6,6 +7,8 @@ export interface Proposal {
   stay: Stay;
   groupSize: number;
   round: number;
+  // Trip extras and opt-in counts. Omitted means the stay is the whole cost.
+  costs?: TripCosts;
 }
 
 // Never holds a budget. `blockers` is for the mediator only and must not be
@@ -34,7 +37,12 @@ export class ScriptedAgent implements FriendAgent {
 
   async respond(proposal: Proposal): Promise<AgentResponse> {
     const { stay, groupSize } = proposal;
-    const blockers = breaksLimits(stay, this.#friend, groupSize);
+    const blockers = breaksLimits(
+      stay,
+      this.#friend,
+      groupSize,
+      proposal.costs,
+    );
     if (blockers.length > 0) return { accept: false, blockers, missing: [] };
 
     const round = Number.isFinite(proposal.round)

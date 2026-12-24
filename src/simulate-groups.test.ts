@@ -27,7 +27,7 @@ describe("feasible rate", () => {
     let n = 0;
     for (let i = 0; i < 100; i++) {
       const g = generateGroup(rng, rate);
-      if (g.stays.some((s) => isFeasible(s, g.friends))) n++;
+      if (g.stays.some((s) => isFeasible(s, g.friends, g.items))) n++;
     }
     return n;
   };
