@@ -19,28 +19,44 @@ export function pricePerPerson(stay: Stay, people: number): number {
 
 export type LimitKind = "dates" | "price" | "beds" | "mustHaves";
 
-// Each check judges one kind of hard limit against the whole group.
+// Each check judges one kind of hard limit for one friend.
 const checks: Record<
   LimitKind,
-  (stay: Stay, friends: readonly Friend[]) => boolean
+  (stay: Stay, friend: Friend, people: number) => boolean
 > = {
-  dates: (stay, friends) =>
-    friends.every((f) => f.availableWeekends.includes(stay.weekend)),
-  price: (stay, friends) => {
-    const price = pricePerPerson(stay, friends.length);
-    return friends.every((f) => price <= f.maxBudget);
-  },
-  beds: (stay, friends) => stay.beds >= friends.length,
-  mustHaves: (stay, friends) =>
-    friends.every((f) => f.mustHaves.every((m) => stay.amenities.includes(m))),
+  dates: (stay, friend) => friend.availableWeekends.includes(stay.weekend),
+  price: (stay, friend, people) =>
+    pricePerPerson(stay, people) <= friend.maxBudget,
+  beds: (stay, _friend, people) => stay.beds >= people,
+  mustHaves: (stay, friend) =>
+    friend.mustHaves.every((m) => stay.amenities.includes(m)),
 };
 
 const limitKinds = Object.keys(checks) as LimitKind[];
 
+function groupMeets(
+  kind: LimitKind,
+  stay: Stay,
+  friends: readonly Friend[],
+): boolean {
+  return friends.every((f) => checks[kind](stay, f, friends.length));
+}
+
+// The kinds of hard limit a stay breaks for one friend. Empty means it is fine.
+// A group of no people breaks every limit.
+export function breaksLimits(
+  stay: Stay,
+  friend: Friend,
+  groupSize: number,
+): LimitKind[] {
+  if (!(groupSize > 0)) return [...limitKinds];
+  return limitKinds.filter((kind) => !checks[kind](stay, friend, groupSize));
+}
+
 // Hard limits are checked by code, so no agent can agree to something impossible.
 export function isFeasible(stay: Stay, friends: readonly Friend[]): boolean {
   if (friends.length === 0) return false;
-  return limitKinds.every((kind) => checks[kind](stay, friends));
+  return limitKinds.every((kind) => groupMeets(kind, stay, friends));
 }
 
 // The only friend data here is required amenity names, never tied to a person.
@@ -62,7 +78,7 @@ export function explainNoPlan(
     return { kind: "feasible" };
   }
   const limits = limitKinds.filter(
-    (kind) => !stays.some((stay) => checks[kind](stay, friends)),
+    (kind) => !stays.some((stay) => groupMeets(kind, stay, friends)),
   );
   const solo = friends.length === 1;
   if (limits.length === 0) return { kind: "combination", solo };

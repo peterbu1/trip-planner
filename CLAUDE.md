@@ -19,6 +19,7 @@ simulated friends.
 
 - `src/types.ts` holds the data shapes
 - `src/solver.ts` enforces hard limits and ranks plans
+- `src/agent.ts` holds the friend agent interface and the scripted agent
 - `src/sample.ts` holds made-up friends and stays
 - `src/cli.ts` prints the result
 - `src/app/` holds the Next.js web pages; `e2e/` holds browser tests
