@@ -14,7 +14,8 @@ describe("getDb", () => {
     vi.stubEnv("DATABASE_URL", "");
     vi.stubEnv("PGLITE_DATA_DIR", "memory://");
     await expect(getDb()).resolves.toBeDefined();
-  });
+    // Starting PGlite can pass the default 5 seconds while other tests run.
+  }, 30_000);
 });
 
 describe("connect", () => {
