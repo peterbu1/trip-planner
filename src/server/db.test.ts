@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { chooseKind, connect, connectInMemory, getDb } from "./db.ts";
 
@@ -20,6 +23,19 @@ describe("connect", () => {
     expect(connection.kind).toBe("pglite");
     await connection.close();
   });
+
+  it("creates the data folder and any missing parents", async () => {
+    const root = await mkdtemp(join(tmpdir(), "trip-planner-db-"));
+    try {
+      const connection = await connect({
+        dataDir: join(root, "missing", "pglite"),
+      });
+      await connection.close();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+    // A database on disk is slow to create while other tests run.
+  }, 30_000);
 
   it("uses PGlite when the URL is empty", async () => {
     const connection = await connect({ url: "", dataDir: "memory://" });

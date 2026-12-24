@@ -1,4 +1,5 @@
 import "server-only";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
@@ -45,7 +46,11 @@ export async function connect(
     await migratePostgres(db, { migrationsFolder });
     return { kind: "postgres", db, close: () => client.end() };
   }
-  const client = new PGlite(options.dataDir ?? defaultDataDir);
+  const dataDir = options.dataDir ?? defaultDataDir;
+  // PGlite creates its own folder but not the parents, so a fresh clone
+  // without .data/ would fail.
+  if (!dataDir.includes("://")) await mkdir(dataDir, { recursive: true });
+  const client = new PGlite(dataDir);
   const db = drizzlePglite(client, { schema });
   await migratePglite(db, { migrationsFolder });
   return { kind: "pglite", db, close: () => client.close() };
