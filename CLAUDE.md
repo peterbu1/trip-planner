@@ -23,6 +23,11 @@ simulated friends.
 - `src/solver.ts` enforces hard limits and ranks plans
 - `src/mediator.ts` runs negotiation rounds between friend agents
 - `src/agent.ts` holds the friend agent interface and the scripted agent
+- `src/claude-agent.ts` holds the Claude-backed agent. Use it with
+  `npm run demo -- --agent claude` (needs `ANTHROPIC_API_KEY`). It makes at
+  most 200 model calls per run (claude-haiku-5-5), none for a stay that
+  breaks a hard limit, and sends only a price level, nice-to-haves and the
+  stay. CLI only; `simulate` and the web app use the scripted agent.
 - `src/sample.ts` holds made-up friends and stays
 - `src/cli.ts` prints the result
 - `src/simulate-groups.ts` makes seeded random groups; `src/measure.ts`
