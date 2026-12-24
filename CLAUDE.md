@@ -9,6 +9,8 @@ simulated friends.
 ## Commands
 
 - `npm run demo` prints the best plans for the sample group
+- `npm run simulate -- --seed 1 --groups 100` simulates random groups and
+  reports how negotiation compares with the solver
 - `npm run dev` starts the web app on http://127.0.0.1:3000
 - `npm run e2e` runs browser tests (Playwright)
 - `npm run lint` and `npm run format` run Biome
@@ -23,6 +25,9 @@ simulated friends.
 - `src/agent.ts` holds the friend agent interface and the scripted agent
 - `src/sample.ts` holds made-up friends and stays
 - `src/cli.ts` prints the result
+- `src/simulate-groups.ts` makes seeded random groups; `src/measure.ts`
+  measures and formats results; `src/simulation.ts` runs them;
+  `src/simulate.ts` is the command
 - `src/app/` holds the Next.js web pages; `e2e/` holds browser tests
 
 ## Rules
