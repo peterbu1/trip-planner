@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Trip Planner",
@@ -9,8 +10,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body style={{ fontFamily: "system-ui, sans-serif", margin: "2rem" }}>
-        {children}
+      <body className="bg-white font-sans text-slate-900 antialiased">
+        <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
+          {children}
+        </div>
       </body>
     </html>
   );

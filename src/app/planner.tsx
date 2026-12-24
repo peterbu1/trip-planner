@@ -8,6 +8,12 @@ import {
   loadSampleGroupAction,
 } from "../server/actions.ts";
 
+const focus =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700";
+const inputClass = `min-h-11 rounded-md border border-slate-400 px-3 font-normal ${focus}`;
+const buttonClass = `min-h-11 rounded-md px-4 font-medium ${focus}`;
+const secondaryClass = "border border-slate-400 bg-white hover:bg-slate-100";
+
 function Checkboxes({
   legend,
   prefix,
@@ -20,19 +26,25 @@ function Checkboxes({
   values: string[];
 }) {
   return (
-    <fieldset>
-      <legend>{legend}</legend>
-      {values.map((value) => (
-        <label key={value} style={{ marginRight: "1rem" }}>
-          <input
-            type="checkbox"
-            name={name}
-            value={value}
-            aria-label={`${prefix}: ${value}`}
-          />{" "}
-          {value}
-        </label>
-      ))}
+    <fieldset className="space-y-2">
+      <legend className="font-medium">{legend}</legend>
+      <div className="flex flex-wrap gap-2">
+        {values.map((value) => (
+          <label
+            key={value}
+            className="flex min-h-11 items-center gap-2 rounded-md border border-slate-300 px-3 has-[:checked]:border-teal-700 has-[:checked]:bg-teal-50"
+          >
+            <input
+              type="checkbox"
+              name={name}
+              value={value}
+              aria-label={`${prefix}: ${value}`}
+              className={`size-5 accent-teal-700 ${focus}`}
+            />{" "}
+            {value}
+          </label>
+        ))}
+      </div>
     </fieldset>
   );
 }
@@ -66,18 +78,24 @@ export function Planner({ initial }: { initial: PublicState }) {
   }
 
   return (
-    <>
-      <section>
-        <h2>Add a friend</h2>
-        <form onSubmit={onSubmit} noValidate>
+    <div className="space-y-8">
+      <section className="space-y-4">
+        <h2 className="text-xl font-semibold">Add a friend</h2>
+        <form onSubmit={onSubmit} noValidate className="space-y-4">
           <p>
-            <label>
-              Name <input name="name" type="text" />
+            <label className="flex flex-col gap-1 font-medium">
+              Name <input name="name" type="text" className={inputClass} />
             </label>
           </p>
           <p>
-            <label>
-              Max budget <input name="budget" type="text" inputMode="decimal" />
+            <label className="flex flex-col gap-1 font-medium">
+              Max budget{" "}
+              <input
+                name="budget"
+                type="text"
+                inputMode="decimal"
+                className={inputClass}
+              />
             </label>
           </p>
           <Checkboxes
@@ -98,12 +116,22 @@ export function Planner({ initial }: { initial: PublicState }) {
             name="niceToHaves"
             values={options.amenities}
           />
-          {error && <p role="alert">{error}</p>}
-          <button type="submit">Add friend</button>
+          {error && (
+            <p role="alert" className="font-medium text-red-700">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            className={`${buttonClass} bg-teal-700 text-white hover:bg-teal-800`}
+          >
+            Add friend
+          </button>
         </form>
-        <p>
+        <p className="flex flex-wrap gap-2">
           <button
             type="button"
+            className={`${buttonClass} ${secondaryClass}`}
             onClick={async () => {
               setState(await loadSampleGroupAction());
               setError("");
@@ -113,6 +141,7 @@ export function Planner({ initial }: { initial: PublicState }) {
           </button>{" "}
           <button
             type="button"
+            className={`${buttonClass} ${secondaryClass}`}
             onClick={async () => {
               setState(await clearGroupAction());
               setError("");
@@ -123,9 +152,9 @@ export function Planner({ initial }: { initial: PublicState }) {
         </p>
       </section>
 
-      <section>
-        <h2>Group ({friendNames.length})</h2>
-        <ul aria-label="Friends">
+      <section className="space-y-2">
+        <h2 className="text-xl font-semibold">Group ({friendNames.length})</h2>
+        <ul aria-label="Friends" className="list-inside list-disc">
           {friendNames.map((name, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: names may repeat
             <li key={`${name}-${i}`}>{name}</li>
@@ -133,19 +162,24 @@ export function Planner({ initial }: { initial: PublicState }) {
         </ul>
       </section>
 
-      <section>
-        <h2>Plans</h2>
+      <section className="space-y-3">
+        <h2 className="text-xl font-semibold">Plans</h2>
         {blockers.length > 0 && (
           <section aria-label="No plan">
-            <pre>{blockers.join("\n")}</pre>
+            <pre className="rounded-md border border-slate-300 bg-slate-50 p-3 text-sm whitespace-pre-wrap">
+              {blockers.join("\n")}
+            </pre>
           </section>
         )}
-        <ol aria-label="Plans">
+        <ol aria-label="Plans" className="space-y-3">
           {plans.map((plan) => (
-            <li key={`${plan.stay}-${plan.weekend}`}>
+            <li
+              key={`${plan.stay}-${plan.weekend}`}
+              className="rounded-md border border-slate-300 p-3"
+            >
               <strong>{plan.stay}</strong>, {plan.weekend}, $
               {plan.pricePerPerson} each
-              <ul>
+              <ul className="mt-1 list-inside list-disc text-sm text-slate-700">
                 {plan.compromises.map(({ name, missing }) => (
                   <li key={name}>
                     {name} goes without: {missing.join(", ")}
@@ -156,6 +190,6 @@ export function Planner({ initial }: { initial: PublicState }) {
           ))}
         </ol>
       </section>
-    </>
+    </div>
   );
 }
