@@ -19,13 +19,23 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `npm run build && npm run start -- --port ${port}`,
+    // The dev server, not a production build: only outside production can a
+    // test read the emailed sign-in link.
+    command: `npm run dev -- --port ${port}`,
     url: `http://127.0.0.1:${port}`,
     timeout: 180_000,
-    // A clean database for every run, and never a real DATABASE_URL.
+    // A clean database for every run, and never a real DATABASE_URL, real
+    // sign-in keys or a real email service.
     env: {
       DATABASE_URL: "",
       PGLITE_DATA_DIR: mkdtempSync(join(tmpdir(), "trip-planner-e2e-")),
+      BETTER_AUTH_SECRET: "e2e-only-secret-e2e-only-secret-00",
+      BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
+      EXPOSE_DEV_LINKS: "1",
+      GOOGLE_CLIENT_ID: "",
+      GOOGLE_CLIENT_SECRET: "",
+      RESEND_API_KEY: "",
+      EMAIL_FROM: "",
     },
   },
 });

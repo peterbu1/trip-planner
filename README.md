@@ -18,6 +18,36 @@ npm run demo
 setup it uses PGlite and keeps files in `.data/`. Set `DATABASE_URL` to use
 PostgreSQL instead. Migrations run on start.
 
+## Sign-in
+
+Sign-in uses [Better Auth](https://www.better-auth.com), an open-source library
+that is free to use. Sessions live in our database. We store no passwords.
+Pages and server actions with trip data check the session on the server, and
+every user has their own trip. Settings has "Delete my account", which deletes
+the user, sessions, linked accounts and all their trips. It does not revoke the
+Google grant.
+
+Two ways to sign in, each used only when its variables are set (see
+`.env.example`):
+
+- **Google** (free): needs a Google Cloud OAuth client with the redirect URI
+  `<BETTER_AUTH_URL>/api/auth/callback/google`. Set `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET`.
+- **Emailed links**: sent through [Resend](https://resend.com) with `fetch`
+  (it has a free tier; check current limits). Set `RESEND_API_KEY` and
+  `EMAIL_FROM`. In development without them, the link is printed in the server
+  console. In production without them, emailed sign-in is off, and links are
+  never printed.
+
+Other secrets: `BETTER_AUTH_SECRET` (random, 32+ characters, required in
+production) and `BETTER_AUTH_URL` (locally `http://localhost:3000`). The
+hosting ticket decides the production values. Running costs nothing beyond the
+database and hosting.
+
+`npm run e2e` starts the dev server with `EXPOSE_DEV_LINKS=1`, so tests can
+read the emailed link from `/api/dev/last-link`. That route answers 404 in a
+production build, and without the flag.
+
 ## What works today
 
 A checker that enforces dates, budgets, beds and must-haves, and ranks up to
