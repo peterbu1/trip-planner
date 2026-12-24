@@ -1,0 +1,38 @@
+name: AI Reviewer
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The developer agent opens PRs as a bot, which is blocked by default.
+          allowed_bots: "claude[bot]"
+          prompt: |
+            You are the reviewer. Review pull request
+            #${{ github.event.pull_request.number }} against the issue it
+            closes. Use `gh pr view`, `gh pr diff` and `gh issue view`.
+
+            Look for bugs, missed acceptance criteria, security problems, and
+            tests that were weakened or removed. Skip style, which Biome covers.
+
+            Do not change files. Post one PR comment that starts with
+            "Verdict: pass" or "Verdict: changes needed", then lists findings.
+          claude_args: |
+            --max-turns 20
+            --allowedTools "Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*)"

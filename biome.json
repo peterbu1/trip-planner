@@ -1,0 +1,6 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+  "files": { "includes": ["**", "!**/node_modules"] },
+  "formatter": { "indentStyle": "space" },
+  "linter": { "enabled": true }
+}
