@@ -1,13 +1,22 @@
+import { ScriptedAgent } from "./agent.ts";
+import { formatOutcome, negotiate } from "./mediator.ts";
 import { friends, stays } from "./sample.ts";
-import { bestPlans, describeBlockers, explainNoPlan } from "./solver.ts";
+import {
+  bestPlans,
+  describeBlockers,
+  explainNoPlan,
+  isFeasible,
+} from "./solver.ts";
 
-const plans = bestPlans(stays, friends);
+const agents = friends.map((friend) => new ScriptedAgent(friend));
+const outcome = await negotiate(stays, agents, (stay) =>
+  isFeasible(stay, friends),
+);
+console.log(
+  formatOutcome(outcome, describeBlockers(explainNoPlan(stays, friends))),
+);
 
-if (plans.length === 0) {
-  console.log(describeBlockers(explainNoPlan(stays, friends)).join("\n"));
-}
-
-for (const [i, plan] of plans.entries()) {
+for (const [i, plan] of bestPlans(stays, friends).entries()) {
   console.log(
     `\nOption ${i + 1}: ${plan.stay}, ${plan.weekend}, $${plan.pricePerPerson} each`,
   );
