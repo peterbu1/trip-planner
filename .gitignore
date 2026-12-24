@@ -5,5 +5,6 @@ private/
 .next/
 next-env.d.ts
 *.tsbuildinfo
+.data/
 test-results/
 playwright-report/

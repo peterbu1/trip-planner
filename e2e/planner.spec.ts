@@ -1,5 +1,27 @@
 import { expect, test } from "@playwright/test";
 
+// The group is stored in the database, so every test starts from an empty one.
+test.beforeEach(async ({ page }) => {
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Clear group" }).click();
+  await expect(
+    page.getByRole("list", { name: "Friends" }).locator("> li"),
+  ).toHaveCount(0);
+});
+
+test("a friend is still there after a reload", async ({ page }) => {
+  await page.getByLabel("Name").fill("Robin");
+  await page.getByLabel("Max budget").fill("987654");
+  await page.getByLabel("Weekend: June 12").check();
+  await page.getByRole("button", { name: "Add friend" }).click();
+  const friends = page.getByRole("list", { name: "Friends" });
+  await expect(friends).toContainText("Robin");
+  await page.reload();
+  await expect(friends).toContainText("Robin");
+  await expect(page.locator("body")).not.toContainText("987654");
+});
+
 test("adds a friend and never shows the budget", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Name").fill("Robin");

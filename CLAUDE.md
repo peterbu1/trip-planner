@@ -34,6 +34,13 @@ simulated friends.
   measures and formats results; `src/simulation.ts` runs them;
   `src/simulate.ts` is the command
 - `src/app/` holds the Next.js web pages; `e2e/` holds browser tests
+- `src/server/` holds server-only code: the Drizzle schema, migrations
+  (`npm run db:generate`), database connection, repository, and server
+  actions. Browser code must not import it (a test checks this), except
+  `"use server"` files. The browser gets `PublicState` from
+  `src/public-state.ts`, never budgets or must-haves. Without `DATABASE_URL`
+  it uses PGlite in `.data/` (git-ignored; `PGLITE_DATA_DIR` changes it).
+  Tests use an in-memory database. The CLI stays database-free.
 
 ## Rules
 
