@@ -1,10 +1,10 @@
 import { friends, stays } from "./sample.ts";
-import { bestPlans } from "./solver.ts";
+import { bestPlans, describeBlockers, explainNoPlan } from "./solver.ts";
 
 const plans = bestPlans(stays, friends);
 
 if (plans.length === 0) {
-  console.log("No plan works for everyone.");
+  console.log(describeBlockers(explainNoPlan(stays, friends)).join("\n"));
 }
 
 for (const [i, plan] of plans.entries()) {
