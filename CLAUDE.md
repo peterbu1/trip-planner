@@ -22,6 +22,8 @@ simulated friends.
 
 - A friend's budget and private messages are never shown to the group or to
   another friend's agent.
+- Required amenity names may be shown to the group, without saying who wants
+  them.
 - Hard limits (dates, budgets, beds, must-haves) are enforced by plain code.
   A language model may propose a plan, but never decides that it is valid.
 - Node runs the TypeScript directly, so imports end in `.ts`. No `any`.

@@ -17,16 +17,95 @@ export function pricePerPerson(stay: Stay, people: number): number {
   return Math.ceil(stay.totalPrice / people);
 }
 
+export type LimitKind = "dates" | "price" | "beds" | "mustHaves";
+
+// Each check judges one kind of hard limit against the whole group.
+const checks: Record<
+  LimitKind,
+  (stay: Stay, friends: readonly Friend[]) => boolean
+> = {
+  dates: (stay, friends) =>
+    friends.every((f) => f.availableWeekends.includes(stay.weekend)),
+  price: (stay, friends) => {
+    const price = pricePerPerson(stay, friends.length);
+    return friends.every((f) => price <= f.maxBudget);
+  },
+  beds: (stay, friends) => stay.beds >= friends.length,
+  mustHaves: (stay, friends) =>
+    friends.every((f) => f.mustHaves.every((m) => stay.amenities.includes(m))),
+};
+
+const limitKinds = Object.keys(checks) as LimitKind[];
+
 // Hard limits are checked by code, so no agent can agree to something impossible.
 export function isFeasible(stay: Stay, friends: readonly Friend[]): boolean {
-  if (friends.length === 0 || stay.beds < friends.length) return false;
-  const price = pricePerPerson(stay, friends.length);
-  return friends.every(
-    (friend) =>
-      price <= friend.maxBudget &&
-      friend.availableWeekends.includes(stay.weekend) &&
-      friend.mustHaves.every((item) => stay.amenities.includes(item)),
+  if (friends.length === 0) return false;
+  return limitKinds.every((kind) => checks[kind](stay, friends));
+}
+
+// The only friend data here is required amenity names, never tied to a person.
+// "solo" marks a one-person group, where every limit is that person's.
+export type NoPlanReason =
+  | { kind: "feasible" }
+  | { kind: "no-friends" }
+  | { kind: "no-stays" }
+  | { kind: "blocked"; limits: LimitKind[]; amenities: string[]; solo: boolean }
+  | { kind: "combination"; solo: boolean };
+
+export function explainNoPlan(
+  stays: readonly Stay[],
+  friends: readonly Friend[],
+): NoPlanReason {
+  if (friends.length === 0) return { kind: "no-friends" };
+  if (stays.length === 0) return { kind: "no-stays" };
+  if (stays.some((stay) => isFeasible(stay, friends))) {
+    return { kind: "feasible" };
+  }
+  const limits = limitKinds.filter(
+    (kind) => !stays.some((stay) => checks[kind](stay, friends)),
   );
+  const solo = friends.length === 1;
+  if (limits.length === 0) return { kind: "combination", solo };
+  const amenities = limits.includes("mustHaves")
+    ? [...new Set(friends.flatMap((f) => f.mustHaves))].sort()
+    : [];
+  return { kind: "blocked", limits, amenities, solo };
+}
+
+const blockerText: Record<LimitKind, string> = {
+  dates: "No stay is on a weekend that works for everyone (dates).",
+  price: "Every stay costs more than the group can pay (price).",
+  beds: "No stay has enough beds for the group (beds).",
+  mustHaves: "No stay has every required amenity (must-haves).",
+};
+
+const soloNote = "Only one person is in the group, so these limits are theirs.";
+
+// Never names a person or prints a number, budget or weekend.
+export function describeBlockers(reason: NoPlanReason): string[] {
+  switch (reason.kind) {
+    case "feasible":
+      return [];
+    case "no-friends":
+      return ["There are no friends in the group."];
+    case "no-stays":
+      return ["There are no stays to choose from."];
+    case "combination":
+      return [
+        "Each kind of limit can be met by some stay, but no stay meets them all together.",
+        ...(reason.solo ? [soloNote] : []),
+      ];
+    case "blocked":
+      return [
+        "No plan works for everyone. These limits are blocking:",
+        ...reason.limits.map((kind) =>
+          kind === "mustHaves"
+            ? `  - ${blockerText[kind]} Required: ${reason.amenities.join(", ")}.`
+            : `  - ${blockerText[kind]}`,
+        ),
+        ...(reason.solo ? [soloNote] : []),
+      ];
+  }
 }
 
 function compromisesFor(stay: Stay, friends: readonly Friend[]): Compromise[] {

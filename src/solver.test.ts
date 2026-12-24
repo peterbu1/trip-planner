@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { bestPlans, isFeasible } from "./solver.ts";
+import {
+  bestPlans,
+  describeBlockers,
+  explainNoPlan,
+  isFeasible,
+} from "./solver.ts";
 import type { Friend, Stay } from "./types.ts";
 
 const friend: Friend = {
@@ -51,5 +56,139 @@ describe("bestPlans", () => {
     const output = JSON.stringify(bestPlans([stay], [rich]));
     expect(output).not.toContain("98765");
     expect(output).not.toContain("maxBudget");
+  });
+});
+
+describe("explainNoPlan", () => {
+  it.each([
+    ["dates", { weekend: "June 19" }],
+    ["price", { totalPrice: 900 }],
+    ["beds", { beds: 1 }],
+    ["mustHaves", { amenities: [] }],
+  ])("names %s when only that limit blocks", (kind, change) => {
+    expect(explainNoPlan([{ ...stay, ...change }], pair)).toEqual({
+      kind: "blocked",
+      limits: [kind],
+      amenities: kind === "mustHaves" ? ["parking"] : [],
+      solo: false,
+    });
+  });
+
+  it("names every kind when all block", () => {
+    const bad = {
+      ...stay,
+      weekend: "June 19",
+      totalPrice: 900,
+      beds: 1,
+      amenities: [],
+    };
+    expect(explainNoPlan([bad], pair)).toEqual({
+      kind: "blocked",
+      limits: ["dates", "price", "beds", "mustHaves"],
+      amenities: ["parking"],
+      solo: false,
+    });
+  });
+
+  it("reports a combination when each kind passes on some stay", () => {
+    const stays = [
+      { ...stay, name: "A", weekend: "June 19" },
+      { ...stay, name: "B", totalPrice: 900 },
+      { ...stay, name: "C", beds: 1 },
+      { ...stay, name: "D", amenities: [] },
+    ];
+    expect(explainNoPlan(stays, pair)).toEqual({
+      kind: "combination",
+      solo: false,
+    });
+  });
+
+  it("names each required amenity once, without saying who wants it", () => {
+    const group = [
+      { ...friend, name: "Alex", mustHaves: ["parking", "hot tub"] },
+      { ...friend, name: "Blair", mustHaves: ["parking"] },
+    ];
+    const text = describeBlockers(
+      explainNoPlan([{ ...stay, amenities: [] }], group),
+    ).join("\n");
+    expect(text).toContain("Required: hot tub, parking.");
+    expect(text).not.toContain("Alex");
+    expect(text).not.toContain("Blair");
+  });
+
+  it("notes that the limits belong to the only person in a group", () => {
+    const solo = describeBlockers(
+      explainNoPlan([{ ...stay, weekend: "June 19" }], [friend]),
+    ).join("\n");
+    expect(solo).toContain("Only one person is in the group");
+
+    const two = describeBlockers(
+      explainNoPlan([{ ...stay, weekend: "June 19" }], pair),
+    ).join("\n");
+    expect(two).not.toContain("Only one person");
+  });
+
+  it("reports feasible when a plan exists", () => {
+    expect(explainNoPlan([stay], pair)).toEqual({ kind: "feasible" });
+    expect(describeBlockers({ kind: "feasible" })).toEqual([]);
+  });
+
+  it("handles no stays and no friends without blaming a limit", () => {
+    expect(explainNoPlan([], pair)).toEqual({ kind: "no-stays" });
+    expect(explainNoPlan([stay], [])).toEqual({ kind: "no-friends" });
+  });
+
+  it("never leaks names, budgets, weekends, stays or digits", () => {
+    const secret: Friend = {
+      name: "Zephyrine",
+      maxBudget: 31337,
+      availableWeekends: ["Marchtober 9"],
+      mustHaves: ["gondola"],
+      niceToHaves: [],
+    };
+    const bad: Stay = {
+      name: "Hideaway",
+      weekend: "Julyuary 4",
+      totalPrice: 424242,
+      beds: 1,
+      amenities: ["sauna"],
+    };
+    const group = [secret, { ...secret, name: "Quillon" }];
+    const cheap = {
+      ...bad,
+      weekend: "Marchtober 9",
+      amenities: ["gondola"],
+      beds: 2,
+      totalPrice: 100,
+    };
+    const reasons = [
+      explainNoPlan([bad], group),
+      explainNoPlan(
+        [
+          { ...cheap, beds: 1 },
+          { ...cheap, amenities: ["sauna"] },
+          { ...cheap, weekend: "Julyuary 4" },
+        ],
+        group,
+      ),
+      explainNoPlan([], group),
+      explainNoPlan([bad], []),
+    ];
+    const secrets = [
+      "Zephyrine",
+      "Quillon",
+      "31337",
+      "Marchtober",
+      "Hideaway",
+      "Julyuary",
+      "424242",
+      "sauna",
+    ];
+    for (const reason of reasons) {
+      const text = describeBlockers(reason).join("\n");
+      expect(text.length).toBeGreaterThan(0);
+      expect(text).not.toMatch(/\d/);
+      for (const word of secrets) expect(text).not.toContain(word);
+    }
   });
 });
