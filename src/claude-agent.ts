@@ -149,6 +149,9 @@ export function createAnthropicClient(
       const message = await sdk.messages.create({
         model,
         max_tokens: 32,
+        // Thinking counts against max_tokens and could leave no room for the
+        // answer, which would silently fall back to the scripted rule.
+        thinking: { type: "disabled" },
         messages: [{ role: "user", content: prompt }],
       });
       return message.content

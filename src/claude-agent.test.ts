@@ -3,6 +3,7 @@ import {
   buildPrompt,
   CallCounter,
   ClaudeAgent,
+  createAnthropicClient,
   type ModelClient,
   parseAccept,
   priceLevel,
@@ -157,6 +158,26 @@ describe("ClaudeAgent", () => {
     const bad: Stay = { ...stay, name: evil, amenities: ["parking"] };
     const outcome = await negotiate([bad], agents, (s) => isFeasible(s, group));
     expect(outcome.status).toBe("none");
+  });
+
+  it("turns thinking off so the answer fits the token limit", async () => {
+    let body: unknown;
+    // Stands in for the API, so nothing leaves the machine.
+    vi.stubGlobal("fetch", async (_url: unknown, init: { body: string }) => {
+      body = JSON.parse(init.body);
+      return new Response(
+        JSON.stringify({
+          content: [{ type: "text", text: '{"accept": true}' }],
+        }),
+        { headers: { "content-type": "application/json" } },
+      );
+    });
+    const client = createAnthropicClient("test-key");
+    expect(await client.complete("hello")).toBe('{"accept": true}');
+    expect(body).toMatchObject({
+      model: "claude-haiku-5-5",
+      thinking: { type: "disabled" },
+    });
   });
 
   it("never touches the network", async () => {
