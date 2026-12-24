@@ -43,13 +43,14 @@ export function isFeasible(stay: Stay, friends: readonly Friend[]): boolean {
   return limitKinds.every((kind) => checks[kind](stay, friends));
 }
 
-// Holds only fixed labels, never friend or stay data.
+// The only friend data here is required amenity names, never tied to a person.
+// "solo" marks a one-person group, where every limit is that person's.
 export type NoPlanReason =
   | { kind: "feasible" }
   | { kind: "no-friends" }
   | { kind: "no-stays" }
-  | { kind: "blocked"; limits: LimitKind[] }
-  | { kind: "combination" };
+  | { kind: "blocked"; limits: LimitKind[]; amenities: string[]; solo: boolean }
+  | { kind: "combination"; solo: boolean };
 
 export function explainNoPlan(
   stays: readonly Stay[],
@@ -63,9 +64,12 @@ export function explainNoPlan(
   const limits = limitKinds.filter(
     (kind) => !stays.some((stay) => checks[kind](stay, friends)),
   );
-  return limits.length > 0
-    ? { kind: "blocked", limits }
-    : { kind: "combination" };
+  const solo = friends.length === 1;
+  if (limits.length === 0) return { kind: "combination", solo };
+  const amenities = limits.includes("mustHaves")
+    ? [...new Set(friends.flatMap((f) => f.mustHaves))].sort()
+    : [];
+  return { kind: "blocked", limits, amenities, solo };
 }
 
 const blockerText: Record<LimitKind, string> = {
@@ -75,7 +79,9 @@ const blockerText: Record<LimitKind, string> = {
   mustHaves: "No stay has every required amenity (must-haves).",
 };
 
-// Fixed strings only, so the text cannot leak whose limit caused the problem.
+const soloNote = "Only one person is in the group, so these limits are theirs.";
+
+// Never names a person or prints a number, budget or weekend.
 export function describeBlockers(reason: NoPlanReason): string[] {
   switch (reason.kind) {
     case "feasible":
@@ -87,11 +93,17 @@ export function describeBlockers(reason: NoPlanReason): string[] {
     case "combination":
       return [
         "Each kind of limit can be met by some stay, but no stay meets them all together.",
+        ...(reason.solo ? [soloNote] : []),
       ];
     case "blocked":
       return [
         "No plan works for everyone. These limits are blocking:",
-        ...reason.limits.map((kind) => `  - ${blockerText[kind]}`),
+        ...reason.limits.map((kind) =>
+          kind === "mustHaves"
+            ? `  - ${blockerText[kind]} Required: ${reason.amenities.join(", ")}.`
+            : `  - ${blockerText[kind]}`,
+        ),
+        ...(reason.solo ? [soloNote] : []),
       ];
   }
 }

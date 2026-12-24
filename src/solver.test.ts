@@ -69,6 +69,8 @@ describe("explainNoPlan", () => {
     expect(explainNoPlan([{ ...stay, ...change }], pair)).toEqual({
       kind: "blocked",
       limits: [kind],
+      amenities: kind === "mustHaves" ? ["parking"] : [],
+      solo: false,
     });
   });
 
@@ -83,6 +85,8 @@ describe("explainNoPlan", () => {
     expect(explainNoPlan([bad], pair)).toEqual({
       kind: "blocked",
       limits: ["dates", "price", "beds", "mustHaves"],
+      amenities: ["parking"],
+      solo: false,
     });
   });
 
@@ -93,7 +97,35 @@ describe("explainNoPlan", () => {
       { ...stay, name: "C", beds: 1 },
       { ...stay, name: "D", amenities: [] },
     ];
-    expect(explainNoPlan(stays, pair)).toEqual({ kind: "combination" });
+    expect(explainNoPlan(stays, pair)).toEqual({
+      kind: "combination",
+      solo: false,
+    });
+  });
+
+  it("names each required amenity once, without saying who wants it", () => {
+    const group = [
+      { ...friend, name: "Alex", mustHaves: ["parking", "hot tub"] },
+      { ...friend, name: "Blair", mustHaves: ["parking"] },
+    ];
+    const text = describeBlockers(
+      explainNoPlan([{ ...stay, amenities: [] }], group),
+    ).join("\n");
+    expect(text).toContain("Required: hot tub, parking.");
+    expect(text).not.toContain("Alex");
+    expect(text).not.toContain("Blair");
+  });
+
+  it("notes that the limits belong to the only person in a group", () => {
+    const solo = describeBlockers(
+      explainNoPlan([{ ...stay, weekend: "June 19" }], [friend]),
+    ).join("\n");
+    expect(solo).toContain("Only one person is in the group");
+
+    const two = describeBlockers(
+      explainNoPlan([{ ...stay, weekend: "June 19" }], pair),
+    ).join("\n");
+    expect(two).not.toContain("Only one person");
   });
 
   it("reports feasible when a plan exists", () => {
@@ -106,7 +138,7 @@ describe("explainNoPlan", () => {
     expect(explainNoPlan([stay], [])).toEqual({ kind: "no-friends" });
   });
 
-  it("never leaks names, budgets, weekends, amenities or digits", () => {
+  it("never leaks names, budgets, weekends, stays or digits", () => {
     const secret: Friend = {
       name: "Zephyrine",
       maxBudget: 31337,
@@ -147,7 +179,6 @@ describe("explainNoPlan", () => {
       "Quillon",
       "31337",
       "Marchtober",
-      "gondola",
       "Hideaway",
       "Julyuary",
       "424242",
