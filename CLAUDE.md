@@ -1,3 +1,5 @@
+@AGENTS.md
+
 # Trip Planner
 
 A group trip planner where each friend has their own agent, and the agents
@@ -7,6 +9,8 @@ simulated friends.
 ## Commands
 
 - `npm run demo` prints the best plans for the sample group
+- `npm run dev` starts the web app on http://127.0.0.1:3000
+- `npm run e2e` runs browser tests (Playwright)
 - `npm run lint` and `npm run format` run Biome
 - `npm run typecheck` checks types
 - `npm run test` runs unit tests (Vitest)
@@ -17,6 +21,7 @@ simulated friends.
 - `src/solver.ts` enforces hard limits and ranks plans
 - `src/sample.ts` holds made-up friends and stays
 - `src/cli.ts` prints the result
+- `src/app/` holds the Next.js web pages; `e2e/` holds browser tests
 
 ## Rules
 

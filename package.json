@@ -6,8 +6,12 @@
     "test": "vitest run",
     "lint": "biome check",
     "format": "biome check --write",
-    "typecheck": "tsc --noEmit",
-    "demo": "node src/cli.ts"
+    "typecheck": "next typegen && tsc --noEmit",
+    "demo": "node src/cli.ts",
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1",
+    "e2e": "playwright test"
   },
   "keywords": [],
   "author": "",
@@ -15,9 +19,17 @@
   "type": "module",
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   },
-  "private": "true"
+  "private": "true",
+  "dependencies": {
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
 }

@@ -23,6 +23,7 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      - run: npx playwright install --with-deps chromium
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -35,7 +36,7 @@ jobs:
 
             Work on a branch named ai/issue-${{ github.event.issue.number }}.
             Follow CLAUDE.md. Add tests. Run `npm run format`, `npm run lint`,
-            `npm run typecheck` and `npm run test` until they pass.
+            `npm run typecheck`, `npm run test` and `npm run e2e` until they pass.
 
             Commit, push, and open a pull request (not a draft) whose body
             includes "Closes #${{ github.event.issue.number }}". If you are

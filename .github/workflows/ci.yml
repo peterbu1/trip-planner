@@ -24,7 +24,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          git diff --diff-filter=MD --name-only "$BASE"...HEAD -- '*.test.ts' |
+          git diff --diff-filter=MD --name-only "$BASE"...HEAD -- '*.test.ts' 'e2e/' |
             while read -r file; do
               echo "::warning file=$file::Existing test changed or removed. Review it by hand."
             done
@@ -33,3 +33,5 @@ jobs:
       - run: npm run typecheck
       - run: npm run test
       - run: npm run demo
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
