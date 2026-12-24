@@ -1,7 +1,10 @@
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Connection, connectInMemory } from "./db.ts";
+import { getGroupForMember, listGroups } from "./groups.ts";
 import { ensureTrip, listFriends, listTrips } from "./repo.ts";
-import { insertUser } from "./test-support.ts";
+import { user } from "./schema.ts";
+import { insertGroup, insertUser } from "./test-support.ts";
 
 const state = vi.hoisted(() => ({
   userId: undefined as string | undefined,
@@ -37,19 +40,29 @@ const {
   removeCostItemAction,
   addFriendAction,
   clearGroupAction,
+  createGroupAction,
+  createInviteAction,
   deleteAccountAction,
+  joinGroupAction,
   loadSampleGroupAction,
   loadState,
+  removeMemberAction,
+  revokeInviteAction,
+  setMemberCapAction,
   signOutAction,
 } = await import("./actions.ts");
 
 let connection: Connection;
+// "a" organizes groupA, "b" organizes groupB. "c" is in neither.
+let groupA: string;
+let groupB: string;
 
 beforeEach(async () => {
   connection = await connectInMemory();
   state.db = connection.db;
-  await insertUser(connection.db, "a");
-  await insertUser(connection.db, "b");
+  for (const id of ["a", "b", "c"]) await insertUser(connection.db, id);
+  groupA = await insertGroup(connection.db, "a", "A group");
+  groupB = await insertGroup(connection.db, "b", "B group");
   state.userId = undefined;
 });
 
@@ -65,18 +78,38 @@ const raw = {
   niceToHaves: [],
 };
 
+async function inviteFor(groupId: string): Promise<string> {
+  const made = await createInviteAction(groupId);
+  if (!made.ok) throw new Error(made.error);
+  return made.path.replace("/join/", "");
+}
+
 describe("signed out", () => {
   it("rejects every action and touches no data", async () => {
-    await expect(loadState()).rejects.toBeInstanceOf(Redirected);
-    await expect(addFriendAction(raw as never)).rejects.toBeInstanceOf(
+    await expect(loadState(groupA)).rejects.toBeInstanceOf(Redirected);
+    await expect(addFriendAction(groupA, raw as never)).rejects.toBeInstanceOf(
       Redirected,
     );
-    await expect(loadSampleGroupAction()).rejects.toBeInstanceOf(Redirected);
-    await expect(clearGroupAction()).rejects.toBeInstanceOf(Redirected);
+    await expect(loadSampleGroupAction(groupA)).rejects.toBeInstanceOf(
+      Redirected,
+    );
+    await expect(clearGroupAction(groupA)).rejects.toBeInstanceOf(Redirected);
+    await expect(createGroupAction("Nope")).rejects.toBeInstanceOf(Redirected);
+    await expect(createInviteAction(groupA)).rejects.toBeInstanceOf(Redirected);
+    await expect(revokeInviteAction(groupA, "x")).rejects.toBeInstanceOf(
+      Redirected,
+    );
+    await expect(setMemberCapAction(groupA, 3)).rejects.toBeInstanceOf(
+      Redirected,
+    );
+    await expect(removeMemberAction(groupA, "b")).rejects.toBeInstanceOf(
+      Redirected,
+    );
+    await expect(joinGroupAction("token")).rejects.toBeInstanceOf(Redirected);
     await expect(deleteAccountAction()).rejects.toBeInstanceOf(Redirected);
     await expect(signOutAction()).rejects.toBeInstanceOf(Redirected);
-    expect(await listTrips(connection.db, "a")).toEqual([]);
-    expect(await listTrips(connection.db, "b")).toEqual([]);
+    expect(await listTrips(connection.db, groupA)).toEqual([]);
+    expect(await listGroups(connection.db, "a")).toHaveLength(1);
   });
 });
 
@@ -90,16 +123,20 @@ const dinner = {
 
 describe("cost items", () => {
   it("rejects every cost action when signed out", async () => {
-    await expect(addCostItemAction(dinner)).rejects.toBeInstanceOf(Redirected);
-    await expect(editCostItemAction(1, dinner)).rejects.toBeInstanceOf(
+    await expect(addCostItemAction(groupA, dinner)).rejects.toBeInstanceOf(
       Redirected,
     );
-    await expect(removeCostItemAction(1)).rejects.toBeInstanceOf(Redirected);
+    await expect(editCostItemAction(groupA, 1, dinner)).rejects.toBeInstanceOf(
+      Redirected,
+    );
+    await expect(removeCostItemAction(groupA, 1)).rejects.toBeInstanceOf(
+      Redirected,
+    );
   });
 
-  it("adds, edits and removes items on the signed-in user's trip", async () => {
+  it("adds, edits and removes items on the group's trip", async () => {
     state.userId = "a";
-    const added = await addCostItemAction(dinner);
+    const added = await addCostItemAction(groupA, dinner);
     expect(added.ok).toBe(true);
     const item = (added.ok ? added.state.costItems : []).find(
       (i) => i.name === "Dinner",
@@ -107,81 +144,102 @@ describe("cost items", () => {
     expect(item).toMatchObject({ amount: 300, optional: true });
     const id = item?.id as number;
 
-    const edited = await editCostItemAction(id, { ...dinner, amount: "450" });
+    const edited = await editCostItemAction(groupA, id, {
+      ...dinner,
+      amount: "450",
+    });
     expect(
       edited.ok && edited.state.costItems.find((i) => i.id === id),
     ).toMatchObject({ amount: 450 });
 
-    const removed = await removeCostItemAction(id);
+    const removed = await removeCostItemAction(groupA, id);
     expect(removed.ok && removed.state.costItems.some((i) => i.id === id)).toBe(
       false,
     );
   });
 
-  it("reports invalid input and changes nothing", async () => {
+  it("lets any member manage cost items", async () => {
     state.userId = "a";
-    const before = (await loadState()).costItems;
-    const result = await addCostItemAction({ ...dinner, amount: "-3" });
-    expect(result.ok).toBe(false);
-    expect((await loadState()).costItems).toEqual(before);
+    const token = await inviteFor(groupA);
+    state.userId = "c";
+    expect((await joinGroupAction(token)).ok).toBe(true);
+    const added = await addCostItemAction(groupA, dinner);
+    expect(added.ok).toBe(true);
+    const id = (added.ok ? added.state.costItems : []).find(
+      (i) => i.name === "Dinner",
+    )?.id as number;
+    expect((await editCostItemAction(groupA, id, dinner)).ok).toBe(true);
+    expect((await removeCostItemAction(groupA, id)).ok).toBe(true);
   });
 
-  it("does not let another user edit or remove an item", async () => {
+  it("reports invalid input and changes nothing", async () => {
     state.userId = "a";
-    const added = await addCostItemAction(dinner);
+    const before = (await loadState(groupA))?.costItems;
+    const result = await addCostItemAction(groupA, { ...dinner, amount: "-3" });
+    expect(result.ok).toBe(false);
+    expect((await loadState(groupA))?.costItems).toEqual(before);
+  });
+
+  it("does not let a non-member add, edit or remove an item", async () => {
+    state.userId = "a";
+    const added = await addCostItemAction(groupA, dinner);
     const id = (added.ok ? added.state.costItems : []).find(
       (i) => i.name === "Dinner",
     )?.id as number;
 
     state.userId = "b";
-    await loadState();
-    const edit = await editCostItemAction(id, { ...dinner, amount: "1" });
-    expect(edit.ok).toBe(false);
-    const remove = await removeCostItemAction(id);
-    expect(remove.ok).toBe(false);
+    for (const result of [
+      await addCostItemAction(groupA, dinner),
+      await editCostItemAction(groupA, id, { ...dinner, amount: "1" }),
+      await removeCostItemAction(groupA, id),
+    ]) {
+      expect(result).toEqual({ ok: false, error: "Group not found." });
+    }
+    // Naming the item through the user's own group does not reach it either.
+    expect((await editCostItemAction(groupB, id, dinner)).ok).toBe(false);
+    expect((await removeCostItemAction(groupB, id)).ok).toBe(false);
 
     state.userId = "a";
     expect(
-      (await loadState()).costItems.find((i) => i.id === id),
+      (await loadState(groupA))?.costItems.find((i) => i.id === id),
     ).toMatchObject({ amount: 300 });
   });
 
-  it("does not let a friend opt into another user's item", async () => {
+  it("does not let a friend opt into another group's item", async () => {
     state.userId = "a";
-    const added = await addCostItemAction(dinner);
+    const added = await addCostItemAction(groupA, dinner);
     const id = (added.ok ? added.state.costItems : []).find(
       (i) => i.name === "Dinner",
     )?.id as number;
 
     state.userId = "b";
-    await loadState();
     const base = { ...raw, budget: "100" } as never;
     // The same friend is fine without the foreign opt-in.
-    expect((await addFriendAction({ ...(base as object) } as never)).ok).toBe(
-      true,
-    );
-    await clearGroupAction();
-    const result = await addFriendAction({
+    expect(
+      (await addFriendAction(groupB, { ...(base as object) } as never)).ok,
+    ).toBe(true);
+    await clearGroupAction(groupB);
+    const result = await addFriendAction(groupB, {
       ...(base as object),
       optIns: [id],
     } as never);
     expect(result).toEqual({ ok: false, error: "Pick extras from the list." });
-    expect((await loadState()).friendNames).toEqual([]);
+    expect((await loadState(groupB))?.friendNames).toEqual([]);
   });
 
   it("stores opt-ins privately and never returns them or totals", async () => {
     state.userId = "a";
-    const added = await addCostItemAction(dinner);
+    const added = await addCostItemAction(groupA, dinner);
     const id = (added.ok ? added.state.costItems : []).find(
       (i) => i.name === "Dinner",
     )?.id as number;
-    const result = await addFriendAction({
+    const result = await addFriendAction(groupA, {
       ...raw,
       budget: "424242",
       optIns: [id],
     } as never);
     expect(result.ok).toBe(true);
-    const [trip] = await listTrips(connection.db, "a");
+    const [trip] = await listTrips(connection.db, groupA);
     const [stored] = await listFriends(connection.db, trip.id);
     expect(stored?.optIns).toEqual([id]);
     const text = JSON.stringify(result);
@@ -191,38 +249,173 @@ describe("cost items", () => {
   });
 });
 
-describe("signed in", () => {
-  it("works on the signed-in user's own trip only", async () => {
+describe("groups", () => {
+  it("shows a group's trip to its members only", async () => {
     state.userId = "a";
-    const loaded = await loadSampleGroupAction();
-    expect(loaded.friendNames.length).toBeGreaterThan(0);
+    await loadSampleGroupAction(groupA);
+    expect((await loadState(groupA))?.friendNames.length).toBeGreaterThan(0);
     state.userId = "b";
-    expect((await loadState()).friendNames).toEqual([]);
+    expect(await loadState(groupA)).toBeUndefined();
+    expect(await loadState("no-such-group")).toBeUndefined();
+    expect((await loadState(groupB))?.friendNames).toEqual([]);
+  });
+
+  it("gives a non-member the same answer as for a missing group", async () => {
+    state.userId = "c";
+    const real = await addFriendAction(groupA, raw as never);
+    const missing = await addFriendAction("no-such-group", raw as never);
+    expect(real).toEqual(missing);
+    expect(real).toEqual({ ok: false, error: "Group not found." });
+    expect(await listFriendsOf(groupA)).toEqual([]);
+    expect(await setMemberCapAction(groupA, 2)).toEqual(
+      await setMemberCapAction("no-such-group", 2),
+    );
+    expect(await createInviteAction(groupA)).toEqual(
+      await createInviteAction("no-such-group"),
+    );
+  });
+
+  it("creates a group with the signed-in user as organizer", async () => {
+    state.userId = "c";
+    const created = await createGroupAction("  Beach  ");
+    expect(created.ok).toBe(true);
+    const id = created.ok ? created.groupId : "";
+    expect(await getGroupForMember(connection.db, "c", id)).toMatchObject({
+      name: "Beach",
+      isOrganizer: true,
+    });
+    expect((await createGroupAction("")).ok).toBe(false);
+  });
+
+  it("asks for a display name only when the user has none", async () => {
+    await connection.db.update(user).set({ name: "" }).where(eq(user.id, "c"));
+    state.userId = "c";
+    expect((await createGroupAction("Beach")).ok).toBe(false);
+    expect(await listGroups(connection.db, "c")).toEqual([]);
+    expect((await createGroupAction("Beach", "Cy")).ok).toBe(true);
+    const [row] = await connection.db
+      .select()
+      .from(user)
+      .where(eq(user.id, "c"));
+    expect(row?.name).toBe("Cy");
+  });
+
+  it("lets the organizer invite, and a friend join with the link", async () => {
     state.userId = "a";
-    const [trip] = await listTrips(connection.db, "a");
+    const made = await createInviteAction(groupA);
+    expect(made.ok && made.path).toMatch(/^\/join\/[A-Za-z0-9_-]{43}$/);
+    const token = await inviteFor(groupA);
+    state.userId = "c";
+    expect(await joinGroupAction(token)).toEqual({ ok: true, groupId: groupA });
+    expect((await loadState(groupA))?.tripName).toBeDefined();
+  });
+
+  it("refuses a bad link and a missing display name without joining", async () => {
+    state.userId = "c";
+    expect(await joinGroupAction("nope")).toEqual({
+      ok: false,
+      error: "This invite link is not valid.",
+    });
+    state.userId = "a";
+    const token = await inviteFor(groupA);
+    await connection.db.update(user).set({ name: "" }).where(eq(user.id, "c"));
+    state.userId = "c";
+    expect((await joinGroupAction(token)).ok).toBe(false);
+    expect(await listGroups(connection.db, "c")).toEqual([]);
+    expect((await joinGroupAction(token, "Cy")).ok).toBe(true);
+  });
+
+  it("does not let a bad link save a display name", async () => {
+    await connection.db.update(user).set({ name: "" }).where(eq(user.id, "c"));
+    state.userId = "c";
+    expect((await joinGroupAction("nope", "Cy")).ok).toBe(false);
+    const [row] = await connection.db
+      .select()
+      .from(user)
+      .where(eq(user.id, "c"));
+    expect(row?.name).toBe("");
+  });
+
+  it("keeps invites, members and the cap for the organizer", async () => {
+    state.userId = "a";
+    const token = await inviteFor(groupA);
+    state.userId = "c";
+    await joinGroupAction(token);
+    const refused = { ok: false, error: "Only the organizer can do that." };
+    expect(await createInviteAction(groupA)).toEqual(refused);
+    expect(await revokeInviteAction(groupA, "x")).toEqual(refused);
+    expect(await setMemberCapAction(groupA, 5)).toEqual(refused);
+    expect(await removeMemberAction(groupA, "a")).toEqual(refused);
+    expect(await loadSampleGroupAction(groupA)).toEqual(refused);
+    expect(await clearGroupAction(groupA)).toEqual(refused);
+  });
+
+  it("enforces the cap and removal through the actions", async () => {
+    state.userId = "a";
+    const token = await inviteFor(groupA);
+    expect((await setMemberCapAction(groupA, 2)).ok).toBe(true);
+    state.userId = "c";
+    expect((await joinGroupAction(token)).ok).toBe(true);
+    state.userId = "b";
+    expect(await joinGroupAction(token)).toEqual({
+      ok: false,
+      error: "This group is full.",
+    });
+    state.userId = "a";
+    expect((await setMemberCapAction(groupA, 1)).ok).toBe(false);
+    expect((await removeMemberAction(groupA, "c")).ok).toBe(true);
+    state.userId = "c";
+    expect(await loadState(groupA)).toBeUndefined();
+  });
+
+  it("records who added a friend, and removes them with the member", async () => {
+    state.userId = "a";
+    const token = await inviteFor(groupA);
+    state.userId = "c";
+    await joinGroupAction(token);
+    const entry = { ...raw, budget: "100" } as never;
+    expect((await addFriendAction(groupA, entry)).ok).toBe(true);
+    state.userId = "a";
+    expect((await loadState(groupA))?.friendNames).toEqual(["Robin"]);
+    await removeMemberAction(groupA, "c");
+    expect((await loadState(groupA))?.friendNames).toEqual([]);
+  });
+});
+
+async function listFriendsOf(groupId: string) {
+  const trips = await listTrips(connection.db, groupId);
+  return trips[0] ? listFriends(connection.db, trips[0].id) : [];
+}
+
+describe("signed in", () => {
+  it("lets the organizer load and clear the sample group", async () => {
+    state.userId = "a";
+    const loaded = await loadSampleGroupAction(groupA);
+    expect(loaded.ok && loaded.state.friendNames.length).toBeGreaterThan(0);
+    const [trip] = await listTrips(connection.db, groupA);
     expect((await listFriends(connection.db, trip.id)).length).toBeGreaterThan(
       0,
     );
-    await clearGroupAction();
+    await clearGroupAction(groupA);
     expect(await listFriends(connection.db, trip.id)).toEqual([]);
   });
 
   it("returns no budgets or must-haves", async () => {
     state.userId = "a";
-    const loaded = await loadSampleGroupAction();
+    const loaded = await loadSampleGroupAction(groupA);
     const text = JSON.stringify(loaded);
     expect(text).not.toContain("maxBudget");
     expect(text).not.toContain("mustHaves");
   });
 
-  it("deletes the account and all its data, then goes to sign-in", async () => {
+  it("deletes the account and the groups it organizes, then goes to sign-in", async () => {
     state.userId = "a";
-    const trip = await ensureTrip(connection.db, "a");
-    await loadSampleGroupAction();
+    const trip = await ensureTrip(connection.db, groupA);
+    await loadSampleGroupAction(groupA);
     await expect(deleteAccountAction()).rejects.toThrow("/sign-in");
-    expect(await listTrips(connection.db, "a")).toEqual([]);
+    expect(await listTrips(connection.db, groupA)).toEqual([]);
     expect(await listFriends(connection.db, trip.id)).toEqual([]);
-    state.userId = "b";
-    expect((await ensureTrip(connection.db, "b")).id).not.toBe(trip.id);
+    expect(await listGroups(connection.db, "a")).toEqual([]);
+    expect(await listGroups(connection.db, "b")).toHaveLength(1);
   });
 });

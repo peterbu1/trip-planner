@@ -12,9 +12,12 @@ import {
 export function SignInForm({
   google,
   emailLink,
+  next,
 }: {
   google: boolean;
   emailLink: boolean;
+  // A path on this site to open after signing in.
+  next: string;
 }) {
   const [message, setMessage] = useState<string>();
   const [failed, setFailed] = useState(false);
@@ -26,7 +29,7 @@ export function SignInForm({
     setMessage(undefined);
     const { error } = await authClient.signIn.magicLink({
       email,
-      callbackURL: "/",
+      callbackURL: next,
     });
     if (error) {
       setFailed(true);
@@ -60,7 +63,7 @@ export function SignInForm({
           type="button"
           className={`${buttonClass} ${secondaryClass}`}
           onClick={() =>
-            authClient.signIn.social({ provider: "google", callbackURL: "/" })
+            authClient.signIn.social({ provider: "google", callbackURL: next })
           }
         >
           Continue with Google

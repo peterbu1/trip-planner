@@ -17,14 +17,18 @@ import {
   publicState,
   removeAllFriends,
 } from "./repo.ts";
-import { insertUser } from "./test-support.ts";
+import { insertGroup, insertUser } from "./test-support.ts";
 
 let connection: Connection;
-const userId = "user-a";
+let groupId: string;
+let otherGroupId: string;
 
 beforeEach(async () => {
   connection = await connectInMemory();
-  await insertUser(connection.db, userId);
+  await insertUser(connection.db, "user-a");
+  await insertUser(connection.db, "user-b");
+  groupId = await insertGroup(connection.db, "user-a");
+  otherGroupId = await insertGroup(connection.db, "user-b");
 });
 
 afterEach(async () => {
@@ -50,41 +54,48 @@ const cabin: Stay = {
 describe("database", () => {
   it("applies migrations to a fresh in-memory database", async () => {
     expect(connection.kind).toBe("pglite");
-    expect(await listTrips(connection.db, userId)).toEqual([]);
+    expect(await listTrips(connection.db, groupId)).toEqual([]);
   });
 });
 
 describe("trips", () => {
   it("stores a name, a destination and styles", async () => {
-    const trip = await createTrip(connection.db, userId, {
+    const trip = await createTrip(connection.db, groupId, {
       name: "Summer",
       destination: "Coast",
       styles: ["beach", "food"],
     });
-    expect(await listTrips(connection.db, userId)).toEqual([trip]);
+    expect(await listTrips(connection.db, groupId)).toEqual([trip]);
     expect(trip).toMatchObject({ styles: ["beach", "food"] });
   });
 
   it("makes styles optional", async () => {
-    const trip = await createTrip(connection.db, userId, {
+    const trip = await createTrip(connection.db, groupId, {
       name: "Summer",
       destination: "Coast",
     });
     expect(trip.styles).toEqual([]);
   });
 
+  it("allows only one trip per group", async () => {
+    await createTrip(connection.db, groupId, { name: "a", destination: "b" });
+    await expect(
+      createTrip(connection.db, groupId, { name: "c", destination: "d" }),
+    ).rejects.toThrow();
+  });
+
   it("creates one default trip with the sample stays, once", async () => {
-    const first = await ensureTrip(connection.db, userId);
-    const second = await ensureTrip(connection.db, userId);
+    const first = await ensureTrip(connection.db, groupId);
+    const second = await ensureTrip(connection.db, groupId);
     expect(second).toEqual(first);
-    expect(await listTrips(connection.db, userId)).toHaveLength(1);
+    expect(await listTrips(connection.db, groupId)).toHaveLength(1);
     expect(await listStays(connection.db, first.id)).toEqual(sampleStays);
   });
 });
 
 describe("friends and stays", () => {
   it("round-trips a friend with private limits intact", async () => {
-    const trip = await createTrip(connection.db, userId, {
+    const trip = await createTrip(connection.db, groupId, {
       name: "a",
       destination: "b",
     });
@@ -93,7 +104,7 @@ describe("friends and stays", () => {
   });
 
   it("round-trips stays", async () => {
-    const trip = await createTrip(connection.db, userId, {
+    const trip = await createTrip(connection.db, groupId, {
       name: "a",
       destination: "b",
     });
@@ -102,11 +113,11 @@ describe("friends and stays", () => {
   });
 
   it("keeps friends and stays with their own trip", async () => {
-    const one = await createTrip(connection.db, userId, {
+    const one = await createTrip(connection.db, groupId, {
       name: "a",
       destination: "b",
     });
-    const two = await createTrip(connection.db, userId, {
+    const two = await createTrip(connection.db, otherGroupId, {
       name: "c",
       destination: "d",
     });
@@ -120,15 +131,15 @@ describe("friends and stays", () => {
 
   it("creates only one trip when first requests arrive together", async () => {
     const [a, b] = await Promise.all([
-      ensureTrip(connection.db, userId),
-      ensureTrip(connection.db, userId),
+      ensureTrip(connection.db, groupId),
+      ensureTrip(connection.db, groupId),
     ]);
     expect(b).toEqual(a);
-    expect(await listTrips(connection.db, userId)).toHaveLength(1);
+    expect(await listTrips(connection.db, groupId)).toHaveLength(1);
   });
 
   it("loads the sample group, replacing whoever was there", async () => {
-    const trip = await ensureTrip(connection.db, userId);
+    const trip = await ensureTrip(connection.db, groupId);
     await addFriend(connection.db, trip.id, robin);
     await loadSampleGroup(connection.db, trip.id);
     expect(await listFriends(connection.db, trip.id)).toEqual(sampleFriends);
@@ -139,7 +150,7 @@ describe("friends and stays", () => {
 
 describe("cost items", () => {
   it("stores items with a category, per-person or shared, and optional", async () => {
-    const trip = await createTrip(connection.db, userId, {
+    const trip = await createTrip(connection.db, groupId, {
       name: "a",
       destination: "b",
     });
@@ -166,7 +177,7 @@ describe("cost items", () => {
   });
 
   it("rejects a category that is not allowed", async () => {
-    const trip = await createTrip(connection.db, userId, {
+    const trip = await createTrip(connection.db, groupId, {
       name: "a",
       destination: "b",
     });
@@ -183,11 +194,11 @@ describe("cost items", () => {
   });
 
   it("belongs to its trip", async () => {
-    const one = await createTrip(connection.db, userId, {
+    const one = await createTrip(connection.db, groupId, {
       name: "a",
       destination: "b",
     });
-    const two = await createTrip(connection.db, userId, {
+    const two = await createTrip(connection.db, otherGroupId, {
       name: "c",
       destination: "d",
     });
@@ -204,7 +215,7 @@ describe("cost items", () => {
 
 describe("public state", () => {
   it("matches the solver on the same data", async () => {
-    const trip = await ensureTrip(connection.db, userId);
+    const trip = await ensureTrip(connection.db, groupId);
     await loadSampleGroup(connection.db, trip.id);
     const state = await publicState(connection.db, trip);
     // Same solver, with the stored friends and the trip's cost items.
@@ -222,7 +233,7 @@ describe("public state", () => {
   });
 
   it("explains when no plan works", async () => {
-    const trip = await ensureTrip(connection.db, userId);
+    const trip = await ensureTrip(connection.db, groupId);
     await addFriend(connection.db, trip.id, { ...robin, maxBudget: 1 });
     const state = await publicState(connection.db, trip);
     expect(state.plans).toEqual([]);
@@ -230,7 +241,7 @@ describe("public state", () => {
   });
 
   it("never carries budgets or must-haves", async () => {
-    const trip = await ensureTrip(connection.db, userId);
+    const trip = await ensureTrip(connection.db, groupId);
     await addFriend(connection.db, trip.id, {
       name: "Quinn",
       maxBudget: 424242,

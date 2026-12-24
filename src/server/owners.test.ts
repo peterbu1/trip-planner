@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { stays as sampleStays } from "../sample.ts";
 import type { Friend } from "../types.ts";
 import { type Connection, connectInMemory } from "./db.ts";
+import { listGroups } from "./groups.ts";
 import {
   addCostItem,
   addFriend,
@@ -15,11 +16,13 @@ import {
   publicState,
 } from "./repo.ts";
 import { account, session } from "./schema.ts";
-import { insertUser } from "./test-support.ts";
+import { insertGroup, insertUser } from "./test-support.ts";
 
 let connection: Connection;
 const mineId = "user-a";
 const otherId = "user-b";
+let mineGroup: string;
+let theirGroup: string;
 
 const robin: Friend = {
   name: "Robin",
@@ -33,6 +36,8 @@ beforeEach(async () => {
   connection = await connectInMemory();
   await insertUser(connection.db, mineId);
   await insertUser(connection.db, otherId);
+  mineGroup = await insertGroup(connection.db, mineId);
+  theirGroup = await insertGroup(connection.db, otherId);
 });
 
 afterEach(async () => {
@@ -40,19 +45,19 @@ afterEach(async () => {
 });
 
 describe("owners", () => {
-  it("gives each user their own trip, and never shows another's", async () => {
-    const mine = await ensureTrip(connection.db, mineId);
+  it("gives each group its own trip, and never shows another's", async () => {
+    const mine = await ensureTrip(connection.db, mineGroup);
     await addFriend(connection.db, mine.id, robin);
-    const theirs = await ensureTrip(connection.db, otherId);
+    const theirs = await ensureTrip(connection.db, theirGroup);
     expect(theirs.id).not.toBe(mine.id);
-    expect(await listTrips(connection.db, mineId)).toEqual([mine]);
-    expect(await listTrips(connection.db, otherId)).toEqual([theirs]);
+    expect(await listTrips(connection.db, mineGroup)).toEqual([mine]);
+    expect(await listTrips(connection.db, theirGroup)).toEqual([theirs]);
     const state = await publicState(connection.db, theirs);
     expect(state.friendNames).toEqual([]);
   });
 
-  it("deleting a user removes their data and keeps everyone else's", async () => {
-    const mine = await ensureTrip(connection.db, mineId);
+  it("deleting an organizer deletes the group and trip, and keeps everyone else's", async () => {
+    const mine = await ensureTrip(connection.db, mineGroup);
     await loadSampleGroup(connection.db, mine.id);
     await addCostItem(connection.db, mine.id, {
       name: "Fuel",
@@ -61,12 +66,13 @@ describe("owners", () => {
       perPerson: false,
       optional: false,
     });
-    const theirs = await ensureTrip(connection.db, otherId);
+    const theirs = await ensureTrip(connection.db, theirGroup);
     await addFriend(connection.db, theirs.id, robin);
 
     await deleteUser(connection.db, mineId);
 
-    expect(await listTrips(connection.db, mineId)).toEqual([]);
+    expect(await listTrips(connection.db, mineGroup)).toEqual([]);
+    expect(await listGroups(connection.db, mineId)).toEqual([]);
     expect(await listFriends(connection.db, mine.id)).toEqual([]);
     expect(await listStays(connection.db, mine.id)).toEqual([]);
     expect(await listCostItems(connection.db, mine.id)).toEqual([]);
