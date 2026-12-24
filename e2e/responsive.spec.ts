@@ -1,9 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
+import { newEmail, signIn } from "./auth.ts";
 
 test.use({ viewport: { width: 360, height: 740 } });
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
+  await signIn(page, newEmail());
   await page.waitForLoadState("networkidle");
 });
 

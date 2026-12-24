@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { newEmail, signIn } from "./auth.ts";
 
-// The group is stored in the database, so every test starts from an empty one.
+// The group is stored in the database, so every test starts from an empty one:
+// each signs in as a new user.
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
+  await signIn(page, newEmail());
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "Clear group" }).click();
   await expect(

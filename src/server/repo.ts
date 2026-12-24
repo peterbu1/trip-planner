@@ -12,6 +12,7 @@ import {
   friends,
   stays,
   trips,
+  user,
 } from "./schema.ts";
 
 export interface Trip {
@@ -41,16 +42,35 @@ export const defaultTrip: NewTrip = {
   styles: [],
 };
 
-export async function createTrip(db: Db, trip: NewTrip): Promise<Trip> {
-  const [row] = await db
-    .insert(trips)
-    .values({ ...trip, styles: trip.styles ?? [] })
-    .returning();
-  return row;
+function toTrip(row: typeof trips.$inferSelect): Trip {
+  return {
+    id: row.id,
+    name: row.name,
+    destination: row.destination,
+    styles: row.styles,
+  };
 }
 
-export async function listTrips(db: Db): Promise<Trip[]> {
-  return db.select().from(trips).orderBy(asc(trips.id));
+export async function createTrip(
+  db: Db,
+  userId: string,
+  trip: NewTrip,
+): Promise<Trip> {
+  const [row] = await db
+    .insert(trips)
+    .values({ ...trip, styles: trip.styles ?? [], userId })
+    .returning();
+  return toTrip(row);
+}
+
+// Only the given user's trips.
+export async function listTrips(db: Db, userId: string): Promise<Trip[]> {
+  const rows = await db
+    .select()
+    .from(trips)
+    .where(eq(trips.userId, userId))
+    .orderBy(asc(trips.id));
+  return rows.map(toTrip);
 }
 
 export async function addStays(
@@ -140,14 +160,15 @@ export async function listCostItems(
   }));
 }
 
-// The one trip the app has for now. Created, with the sample stays, on first use.
-export async function ensureTrip(db: Db): Promise<Trip> {
+// The one trip each user has for now. Created, with the sample stays, on first use.
+export async function ensureTrip(db: Db, userId: string): Promise<Trip> {
   return db.transaction(async (tx) => {
-    // Makes a second first request wait, so only one trip is ever created.
-    await tx.execute(sql`select pg_advisory_xact_lock(1)`);
-    const [existing] = await listTrips(tx);
+    // Makes a second first request from this user wait, so only one trip is
+    // ever created.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+    const [existing] = await listTrips(tx, userId);
     if (existing) return existing;
-    const trip = await createTrip(tx, defaultTrip);
+    const trip = await createTrip(tx, userId, defaultTrip);
     await addStays(tx, trip.id, sampleStays);
     return trip;
   });
@@ -180,4 +201,10 @@ export async function publicState(db: Db, trip: Trip): Promise<PublicState> {
     plans,
     blockers,
   };
+}
+
+// Deletes the user and, by cascade, their sessions, linked accounts, trips and
+// everything under the trips. Other users' data is untouched.
+export async function deleteUser(db: Db, userId: string): Promise<void> {
+  await db.delete(user).where(eq(user.id, userId));
 }
