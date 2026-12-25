@@ -398,8 +398,14 @@ export async function attachListing(
 ): Promise<boolean> {
   const found = await stayIdsOnTrip(db, tripId, id);
   if (found?.kind !== "estimate") return false;
-  await db.update(stays).set(stayValues(listing)).where(eq(stays.id, id));
-  return true;
+  // The kind is checked again in the update, so only one of two people adding
+  // a listing at the same time succeeds.
+  const changed = await db
+    .update(stays)
+    .set(stayValues(listing))
+    .where(and(eq(stays.id, id), eq(stays.kind, "estimate")))
+    .returning({ id: stays.id });
+  return changed.length > 0;
 }
 
 export async function removeStay(
@@ -869,8 +875,22 @@ const canChange = (viewer: Viewer | undefined, createdBy: string | null) =>
 
 export const noTravelLabel = "Travel not included";
 export const travelLabel =
-  "Travel counted where an estimate matches a starting city";
+  "Travel counted: each person's own city, or else the group's default city";
+export const partTravelLabel =
+  "Travel may not be counted: the group's default city has no estimate";
 
+// Depends only on the typed estimates and the group's default city, so it says
+// nothing about where any friend lives.
+function travelNote(
+  estimates: readonly TravelEstimate[],
+  defaultCity: string,
+): string {
+  if (estimates.length === 0) return noTravelLabel;
+  const hasDefault = estimates.some(
+    (e) => cityKey(e.city) === cityKey(defaultCity),
+  );
+  return hasDefault ? travelLabel : partTravelLabel;
+}
 function publicStay(
   row: typeof stays.$inferSelect,
   viewer: Viewer | undefined,
@@ -982,7 +1002,7 @@ export async function publicState(
           canEdit: canChange(viewer, t.createdBy),
         }),
       ),
-      travelNote: estimates.length > 0 ? travelLabel : noTravelLabel,
+      travelNote: travelNote(estimates, defaultCity),
       plans,
       blockers,
     };

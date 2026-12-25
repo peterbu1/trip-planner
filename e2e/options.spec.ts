@@ -100,7 +100,10 @@ test("adds an option, an estimate, then the real listing", async ({ page }) => {
   await expect(plans).not.toContainText("Estimate:");
 });
 
-const counted = "Travel counted where an estimate matches a starting city";
+const counted =
+  "Travel counted: each person's own city, or else the group's default city";
+const partly =
+  "Travel may not be counted: the group's default city has no estimate";
 
 test("travel estimates are labelled, and travel not included is said", async ({
   page,
@@ -121,8 +124,8 @@ test("travel estimates are labelled, and travel not included is said", async ({
   await add("Boston", "fly", "100", "300");
   await expect(travel).toContainText("Boston: flying, $100 to $300 each");
   await expect(travel.getByText("Estimate", { exact: true })).toHaveCount(1);
-  // The label says only that typed estimates count, never whose city matched.
-  await expect(note).toHaveText(counted);
+  // No estimate for the group's default city yet, so the label warns.
+  await expect(note).toHaveText(partly);
 
   // One estimate per city, ignoring case.
   await add("  BOSTON ", "drive", "10", "20");

@@ -578,7 +578,7 @@ describe("plans for an option", () => {
     // 800 + 100 > 850: the default city's estimate now counts.
     expect(optionNamed(after, "Lisbon").plans).toEqual([]);
     expect(optionNamed(after, "Lisbon").travelNote).toBe(
-      "Travel counted where an estimate matches a starting city",
+      "Travel counted: each person's own city, or else the group's default city",
     );
 
     // A friend starting somewhere with no estimate falls back to the default.
@@ -607,6 +607,15 @@ describe("plans for an option", () => {
       }),
     );
     expect(optionNamed(own, "Lisbon").plans).toHaveLength(1);
+  });
+
+  it("warns that travel may be missing when the default city has no estimate", async () => {
+    const id = await addLisbon("c");
+    const s = need(await addTravelAction(groupA, id, lisbonTravel));
+    expect(lisbonTravel.city).not.toBe("Philadelphia");
+    expect(optionNamed(s, "Lisbon").travelNote).toBe(
+      "Travel may not be counted: the group's default city has no estimate",
+    );
   });
 
   it("never shows a budget, a total, a city or who needs what", async () => {
