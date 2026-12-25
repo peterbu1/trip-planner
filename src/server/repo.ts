@@ -387,22 +387,18 @@ export async function updateStay(
   return true;
 }
 
-// Turns an estimate into the real listing: the same row, so its id stays. The
-// person who adds the listing becomes the one who added the stay. Returns false
-// when the stay is not on this trip or is already a listing.
+// Turns an estimate into the real listing: the same row, so its id stays, and
+// it still belongs to whoever added it. Returns false when the stay is not on
+// this trip or is already a listing.
 export async function attachListing(
   db: Db,
   tripId: number,
   id: number,
-  userId: string,
   listing: NewStay,
 ): Promise<boolean> {
   const found = await stayIdsOnTrip(db, tripId, id);
   if (found?.kind !== "estimate") return false;
-  await db
-    .update(stays)
-    .set({ ...stayValues(listing), createdBy: userId })
-    .where(eq(stays.id, id));
+  await db.update(stays).set(stayValues(listing)).where(eq(stays.id, id));
   return true;
 }
 
@@ -868,7 +864,8 @@ const canChange = (viewer: Viewer | undefined, createdBy: string | null) =>
   (viewer.isOrganizer || (createdBy !== null && createdBy === viewer.userId));
 
 export const noTravelLabel = "Travel not included";
-export const travelLabel = "Travel estimates included";
+export const travelLabel =
+  "Travel counted where an estimate matches a starting city";
 
 function publicStay(
   row: typeof stays.$inferSelect,
@@ -949,9 +946,6 @@ export async function publicState(
             ),
           ]
         : [];
-    const hasDefaultCity = estimates.some(
-      (e) => cityKey(e.city) === cityKey(defaultCity),
-    );
     return {
       id: option.id,
       destination: option.destination,
@@ -983,7 +977,7 @@ export async function publicState(
           canEdit: canChange(viewer, t.createdBy),
         }),
       ),
-      travelNote: hasDefaultCity ? travelLabel : noTravelLabel,
+      travelNote: estimates.length > 0 ? travelLabel : noTravelLabel,
       plans,
       blockers,
     };

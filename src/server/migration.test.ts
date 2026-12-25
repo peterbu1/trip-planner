@@ -206,7 +206,11 @@ it("turns each existing trip into one option, keeping stays, costs and opt-ins",
       insert into friends (id, trip_id, name, added_by, max_budget,
           available_weekends, must_haves, nice_to_haves, date_ranges)
         values (1, 1, 'Robin', 'u1', 500, '{June 12}', '{}', '{}',
-                '{2027-06-12/2027-06-12}');
+                '{2027-06-12/2027-06-12}'),
+               (2, 1, 'Sam', null, 500, '{June 14}', '{}', '{}',
+                '{2027-06-14/2027-06-14}'),
+               (3, 1, 'Kit', null, 500, '{June 14}', '{}', '{}',
+                '{2027-06-14/2027-06-14}');
       insert into cost_items (id, trip_id, name, category, amount,
           per_person, optional) values
         (1, 1, 'Ski pass', 'activity', 80, true, true),
@@ -242,11 +246,12 @@ it("turns each existing trip into one option, keeping stays, costs and opt-ins",
     `);
     const base = { styles: [] as string[] };
     expect(options.rows).toEqual([
-      // Every stay has a date: the option runs from the first to the last.
+      // Every stay has a date: one day, the one most friends are free on. A
+      // span from first to last would leave nobody free for all of it.
       {
         trip: 1,
         destination: "Lake",
-        start_date: "2027-06-12",
+        start_date: "2027-06-14",
         end_date: "2027-06-14",
         styles: ["beach", "food"],
         created_by: "u1",
@@ -323,7 +328,9 @@ it("turns each existing trip into one option, keeping stays, costs and opt-ins",
     );
     expect(optIns.rows).toEqual([{ friend_id: 1, cost_item_id: 1 }]);
     const friends = await client.query("select name, max_budget from friends");
-    expect(friends.rows).toEqual([{ name: "Robin", max_budget: 500 }]);
+    expect(friends.rows).toEqual(
+      ["Robin", "Sam", "Kit"].map((name) => ({ name, max_budget: 500 })),
+    );
 
     // The old trip columns are gone, and the new table works.
     await expect(client.query("select trip_id from stays")).rejects.toThrow();

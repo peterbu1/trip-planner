@@ -36,15 +36,22 @@ ALTER TABLE "trip_options" ADD CONSTRAINT "trip_options_trip_id_trips_id_fk" FOR
 ALTER TABLE "trip_options" ADD CONSTRAINT "trip_options_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "travel_estimates_option_city_unique" ON "travel_estimates" USING btree ("option_id","city_key");--> statement-breakpoint
 -- Each existing trip becomes one option, suggested by the group's organizer.
--- Its dates are the first and last stay dates, but only when every stay has a
--- real date. Otherwise they stay empty: the option can be edited, and no plan
--- works until someone sets dates.
+-- An option needs everyone free for all of it, and the old stay dates were
+-- alternative weekends, not one long trip. So the option takes a single day:
+-- the stay date most friends are free on, the earliest if tied. That only
+-- happens when every stay has a real date. Otherwise the dates stay empty: the
+-- option can be edited, and no plan works until someone sets dates.
 INSERT INTO "trip_options" ("trip_id", "destination", "start_date", "end_date", "styles", "created_by")
-SELECT t."id", t."destination",
-  (SELECT CASE WHEN count(*) > 0 AND count(s."date") = count(*) AND bool_and(s."date" ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') THEN min(s."date") END FROM "stays" s WHERE s."trip_id" = t."id"),
-  (SELECT CASE WHEN count(*) > 0 AND count(s."date") = count(*) AND bool_and(s."date" ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') THEN max(s."date") END FROM "stays" s WHERE s."trip_id" = t."id"),
-  t."styles", g."organizer_id"
-FROM "trips" t JOIN "groups" g ON g."id" = t."group_id";--> statement-breakpoint
+SELECT t."id", t."destination", d."day", d."day", t."styles", g."organizer_id"
+FROM "trips" t JOIN "groups" g ON g."id" = t."group_id"
+LEFT JOIN LATERAL (
+  SELECT s."date" AS "day" FROM "stays" s
+  WHERE s."trip_id" = t."id"
+    AND NOT EXISTS (SELECT 1 FROM "stays" u WHERE u."trip_id" = t."id" AND (u."date" IS NULL OR u."date" !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+  GROUP BY s."date"
+  ORDER BY (SELECT count(*) FROM "friends" f WHERE f."trip_id" = t."id" AND EXISTS (SELECT 1 FROM unnest(f."date_ranges") AS r WHERE split_part(r, '/', 1) <= s."date" AND split_part(r, '/', 2) >= s."date")) DESC, s."date"
+  LIMIT 1
+) d ON true;--> statement-breakpoint
 -- Stays and costs move under that option. Their ids do not change, so
 -- members' opt-ins keep working.
 UPDATE "stays" s SET "option_id" = o."id" FROM "trip_options" o WHERE o."trip_id" = s."trip_id";--> statement-breakpoint

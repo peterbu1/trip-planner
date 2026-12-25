@@ -413,7 +413,8 @@ describe("stays", () => {
       link: "https://example.test/villa",
       beds: 6,
       amenities: ["parking"],
-      canEdit: true,
+      // Adding the listing does not take the stay over from its adder.
+      canEdit: false,
     });
     // It is real now, so a second listing is refused.
     expect((await addListingAction(groupA, stayId, listing)).ok).toBe(false);
@@ -577,7 +578,7 @@ describe("plans for an option", () => {
     // 800 + 100 > 850: the default city's estimate now counts.
     expect(optionNamed(after, "Lisbon").plans).toEqual([]);
     expect(optionNamed(after, "Lisbon").travelNote).toBe(
-      "Travel estimates included",
+      "Travel counted where an estimate matches a starting city",
     );
 
     // A friend starting somewhere with no estimate falls back to the default.

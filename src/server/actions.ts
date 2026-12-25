@@ -321,7 +321,6 @@ export async function addListingAction(
     access.db,
     access.trip.id,
     Number(id),
-    access.user.id,
     parsed.value,
   );
   if (!done) return { ok: false, error: "That stay is already a listing." };
