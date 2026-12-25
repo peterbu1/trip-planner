@@ -124,9 +124,8 @@ simulated friends.
 - Hosting: `docs/hosting.md` compares hosts and databases and has the owner's
   setup checklist (Vercel Hobby, Neon free). Production secrets live only in
   the host's settings. `productionProblems` (`src/server/auth-config.ts`)
-  refuses a start without them. Migrations take a Postgres advisory lock, so
-  two instances starting together are safe; `DATABASE_URL_UNPOOLED` is
-  optional for migrations. `/privacy` is public; keep it in step with
+  fails requests until they are valid. Migrations take a Postgres advisory lock, so
+  two instances starting together are safe; `DATABASE_URL_UNPOOLED` is required when `DATABASE_URL` is pooled. `/privacy` is public; keep it in step with
   `src/server/schema.ts`. Its contact comes from `CONTACT_EMAIL`.
 
 ## Rules

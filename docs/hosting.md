@@ -47,7 +47,7 @@ Anyone with a sign-in can use the app (see `/privacy`).
   starting together are safe: the second waits, then finds nothing to apply.
   Session locks need a direct connection, so with a pooled `DATABASE_URL` you
   must set `DATABASE_URL_UNPOOLED` to Neon's non-pooled string.
-- Production refuses to start if `BETTER_AUTH_SECRET` is shorter than 32
+- In production, requests fail if `BETTER_AUTH_SECRET` is shorter than 32
   characters, `DATABASE_URL` is missing, `DATABASE_URL_UNPOOLED` is missing
   beside a pooled address, or `BETTER_AUTH_URL` is not a bare https address.
 - `ANTHROPIC_API_KEY` is not needed: the web app uses the scripted agent.
@@ -76,8 +76,9 @@ No custom domain: use the default `*.vercel.app` URL.
 2. Create a Vercel Hobby account. Import the GitHub repository. Framework:
    Next.js; production branch: `main`.
 3. In Project Settings, Environment Variables, add the secrets above for
-   Production. Deploy once to get the URL, then set `BETTER_AUTH_URL` to it
-   and redeploy.
+   Production. Deploy once to get the URL; pages that need sign-in or
+   data will show errors on this first deploy. Set `BETTER_AUTH_URL` to the
+   URL and redeploy.
 4. In the Google Cloud console, add `<url>/api/auth/callback/google` to the
    OAuth client's redirect URIs.
 5. Deploy only after CI passes: in the Vercel project, open Settings, Git
