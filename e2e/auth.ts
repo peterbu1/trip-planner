@@ -18,7 +18,8 @@ export async function signIn(
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Email me a sign-in link" }).click();
-  await expect(page.getByRole("status")).toContainText("Check your email");
+  // By text: the dev server's "Compiling..." badge also has the status role.
+  await expect(page.getByText("Check your email")).toBeVisible();
   let link = "";
   await expect
     .poll(async () => {
