@@ -155,6 +155,10 @@ describe("parseDetailsInput", () => {
     expect(parse({ startingCity: "  Boston " })).toMatchObject({
       details: { startingCity: "Boston" },
     });
+    // A client can send any type: it gets an error, not a crash.
+    for (const bad of [5, {}, null]) {
+      expect(parse({ startingCity: bad as unknown as string }).ok).toBe(false);
+    }
     const blank = parse({ startingCity: "  " });
     expect(blank.ok && "startingCity" in blank.details).toBe(false);
     expect(parse({ startingCity: "x".repeat(limits.cityLength + 1) }).ok).toBe(

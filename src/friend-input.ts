@@ -212,7 +212,9 @@ export function parseDetailsInput(
   if (!places.ok) return places;
 
   let startingCity: string | undefined;
-  if (raw.startingCity !== undefined && raw.startingCity.trim() !== "") {
+  // A client can send any type here, so check before using string methods.
+  const sent: unknown = raw.startingCity;
+  if (sent !== undefined && (typeof sent !== "string" || sent.trim() !== "")) {
     startingCity = cleanText(raw.startingCity, limits.cityLength);
     if (startingCity === undefined) {
       return {

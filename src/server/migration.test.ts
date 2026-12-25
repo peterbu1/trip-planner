@@ -86,7 +86,10 @@ it("adds your details to a populated database without losing data", async () => 
       insert into stays (trip_id, name, weekend, total_price, beds, amenities)
         values (7, 'Cabin', 'June 12', 900, 6, '{}'),
                (7, 'Lodge', 'June 19', 900, 6, '{}'),
-               (7, 'Odd', 'Midsummer', 900, 6, '{}');
+               (7, 'Odd', 'Midsummer', 900, 6, '{}'),
+               (7, 'Late', 'July 31', 900, 6, '{}'),
+               (7, 'Never', 'February 30', 900, 6, '{}'),
+               (7, 'Leap', 'February 29', 900, 6, '{}');
       insert into friends (id, trip_id, name, added_by, max_budget,
           available_weekends, must_haves, nice_to_haves) values
         (1, 7, 'Sample', null, 500, '{June 12,June 19}', '{parking}', '{}'),
@@ -155,6 +158,10 @@ it("adds your details to a populated database without losing data", async () => 
       { name: "Cabin", weekend: "June 12", date: "2027-06-12" },
       { name: "Lodge", weekend: "June 19", date: "2027-06-19" },
       { name: "Odd", weekend: "Midsummer", date: null },
+      { name: "Late", weekend: "July 31", date: "2027-07-31" },
+      // Not days in 2027, so they keep no date and do not stop the migration.
+      { name: "Never", weekend: "February 30", date: null },
+      { name: "Leap", weekend: "February 29", date: null },
     ]);
 
     const group = await client.query("select default_city from groups");
