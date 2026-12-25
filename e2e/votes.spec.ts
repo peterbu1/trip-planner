@@ -26,6 +26,8 @@ async function joinThroughLink(
 test("members vote, the organizer breaks a tie, and the board shows text", async ({
   browser,
 }) => {
+  // Two browsers and many steps: too close to the normal limit when busy.
+  test.slow();
   const organizer = await (await browser.newContext()).newPage();
   const friend = await (await browser.newContext()).newPage();
 
@@ -125,4 +127,45 @@ test("members vote, the organizer breaks a tie, and the board shows text", async
     .getByRole("button", { name: "Delete message by Bee" })
     .click();
   await expect(friendBoard).not.toContainText("see you there");
+});
+
+test("the page picks up others' changes without losing what you typed", async ({
+  browser,
+}) => {
+  const organizer = await (await browser.newContext()).newPage();
+  const friend = await (await browser.newContext()).newPage();
+
+  await signIn(organizer, newEmail());
+  await createGroup(organizer, "Live trip", "Olive");
+  await organizer.waitForLoadState("networkidle");
+  const link = await newInviteLink(organizer);
+
+  // The friend's clock is ours to move, so the test does not wait 15 seconds.
+  await friend.clock.install();
+  await joinThroughLink(friend, link, "Bee");
+  const board = friend.getByRole("region", { name: "Message board" });
+  await board.getByLabel("Write a message").fill("half a thought");
+
+  const form = organizer.getByRole("region", { name: "Suggest a destination" });
+  await form.getByLabel("Destination").fill("Lisbon");
+  await form.getByLabel("Start date").fill("2027-06-20");
+  await form.getByLabel("End date").fill("2027-06-22");
+  await form.getByRole("button", { name: "Add option" }).click();
+  await expect(organizer.getByTestId("vote-row-Lisbon")).toBeVisible();
+  const own = organizer.getByRole("region", { name: "Message board" });
+  await own.getByLabel("Write a message").fill("look at Lisbon");
+  await own.getByRole("button", { name: "Post message" }).click();
+  await expect(own.getByRole("list", { name: "Messages" })).toContainText(
+    "look at Lisbon",
+  );
+
+  await friend.clock.fastForward(16_000);
+  await expect(friend.getByTestId("vote-row-Lisbon")).toBeVisible();
+  await expect(board.getByRole("list", { name: "Messages" })).toContainText(
+    "look at Lisbon",
+  );
+  await expect(board.getByLabel("Write a message")).toHaveValue(
+    "half a thought",
+  );
+  for (const page of [organizer, friend]) await page.context().close();
 });

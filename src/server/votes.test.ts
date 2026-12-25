@@ -263,7 +263,8 @@ describe("voting", () => {
       }),
     );
     expect(named(s, "Lisbon").workable).toBe(true);
-    expect(named(s, "Porto").workable).toBe(false);
+    // Porto has no stays yet, so there is nothing that could break a limit.
+    expect(named(s, "Porto").workable).toBe(true);
   });
 });
 

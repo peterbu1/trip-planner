@@ -24,6 +24,8 @@ async function signInThroughLink(
 test("an organizer invites a friend, who joins through the link", async ({
   browser,
 }) => {
+  // Two browsers and many steps: too close to the normal limit when busy.
+  test.slow();
   const organizer = await (await browser.newContext()).newPage();
   const friend = await (await browser.newContext()).newPage();
   const stranger = await (await browser.newContext()).newPage();

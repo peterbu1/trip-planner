@@ -1039,7 +1039,13 @@ export async function publicState(
       blockers,
       votes: counts.get(option.id) ?? 0,
       // A boolean only: it never says whose limit or which one.
-      workable: plans.length > 0,
+      // Only an option with something to check can fail: it needs dates, a stay
+      // and at least one friend's details.
+      workable:
+        plans.length > 0 ||
+        !dates ||
+        solverStays.length === 0 ||
+        group.length === 0,
       isWinner: voting.winnerOptionId === option.id,
     };
   });

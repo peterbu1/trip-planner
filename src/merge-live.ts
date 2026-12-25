@@ -1,21 +1,28 @@
 import type { PublicState } from "./public-state.ts";
 
 // The parts of the state that other members change while the page is open:
-// votes and messages. Everything else is left as the page has it, so a refresh
-// cannot disturb a form someone is filling in. Returns the same object when
-// nothing changed, so the page does not draw again.
+// which options there are, their votes, and messages. An option the page
+// already has keeps everything else as it was, so a refresh cannot disturb a
+// form someone is filling in. Returns the same object when nothing changed, so
+// the page does not draw again.
 export function mergeLive(prev: PublicState, next: PublicState): PublicState {
-  const live = new Map(next.options.map((o) => [o.id, o]));
+  const have = new Map(prev.options.map((o) => [o.id, o]));
   let changed =
     JSON.stringify(prev.voting) !== JSON.stringify(next.voting) ||
-    JSON.stringify(prev.messages) !== JSON.stringify(next.messages);
-  const options = prev.options.map((option) => {
-    const fresh = live.get(option.id);
+    JSON.stringify(prev.messages) !== JSON.stringify(next.messages) ||
+    prev.options.length !== next.options.length;
+  // The new list decides which options there are: a new one appears, and a
+  // deleted one goes.
+  const options = next.options.map((fresh) => {
+    const option = have.get(fresh.id);
+    if (!option) {
+      changed = true;
+      return fresh;
+    }
     if (
-      !fresh ||
-      (fresh.votes === option.votes &&
-        fresh.workable === option.workable &&
-        fresh.isWinner === option.isWinner)
+      fresh.votes === option.votes &&
+      fresh.workable === option.workable &&
+      fresh.isWinner === option.isWinner
     ) {
       return option;
     }

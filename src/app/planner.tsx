@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { MyDetails } from "../friend-input.ts";
 import { mergeLive } from "../merge-live.ts";
 import type { PublicState } from "../public-state.ts";
@@ -35,6 +35,8 @@ export function Planner({
   initial: PublicState;
 }) {
   const [state, setState] = useState(initial);
+  const shown = useRef(state);
+  shown.current = state;
   const [error, setError] = useState("");
   const [cityText, setCityText] = useState(defaultCity);
   const [shownCity, setShownCity] = useState(defaultCity);
@@ -51,16 +53,20 @@ export function Planner({
       })),
   );
 
-  // While the page is visible, look for new votes and messages about every 15
-  // seconds. Only those parts are merged in, so a form someone has open or
-  // text they are typing is never touched.
+  // While the page is visible, look for changes to the options, votes and
+  // messages about every 15 seconds. Only those are merged in, so a form someone
+  // has open or text they are typing is never touched.
   useEffect(() => {
     let stopped = false;
     async function check() {
       if (document.visibilityState !== "visible") return;
+      const before = shown.current;
       try {
         const next = await loadState(groupId);
-        if (next && !stopped) setState((prev) => mergeLive(prev, next));
+        if (!next || stopped) return;
+        // Skip an answer that an action of our own has overtaken: it is older
+        // than what the page already shows.
+        setState((prev) => (prev === before ? mergeLive(prev, next) : prev));
       } catch {
         // Try again at the next check.
       }
