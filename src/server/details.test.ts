@@ -133,20 +133,26 @@ describe("saving my details", () => {
     }
   });
 
-  it("makes a stay work only when a range covers its date", async () => {
+  it("makes an option work only when a range covers all of its dates", async () => {
     state.userId = "c";
     const inside = await saveMyDetailsAction(group, {
       ...mine,
       budget: "5000",
     });
-    expect(inside.ok && inside.state.plans.length).toBeGreaterThan(0);
+    expect(inside.ok && inside.state.options[0]?.plans.length).toBeGreaterThan(
+      0,
+    );
+    // The sample option runs 2027-06-12 to 2027-06-14. Covering only the last
+    // two days is not enough.
     const outside = await saveMyDetailsAction(group, {
       ...mine,
       budget: "5000",
       dateRanges: [{ start: "2027-06-13", end: "2027-06-14" }],
     });
-    expect(outside.ok && outside.state.plans).toEqual([]);
-    expect(outside.ok && outside.state.blockers.join()).toContain("(dates)");
+    expect(outside.ok && outside.state.options[0]?.plans).toEqual([]);
+    expect(outside.ok && outside.state.options[0]?.blockers.join()).toContain(
+      "(dates)",
+    );
   });
 });
 

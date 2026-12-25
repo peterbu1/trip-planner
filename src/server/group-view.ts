@@ -43,7 +43,10 @@ export async function loadGroupPage(
     group,
     members: members ?? [],
     invites,
-    state: await publicState(db, trip),
+    state: await publicState(db, trip, {
+      userId: user.id,
+      isOrganizer: group.isOrganizer,
+    }),
     mine: await getMyDetails(db, trip.id, user.id),
   };
 }

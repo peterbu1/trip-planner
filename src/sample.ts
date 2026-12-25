@@ -55,6 +55,15 @@ export const costItems: CostItem[] = [
   },
 ];
 
+// The one option the app starts a trip with. Its dates cover the first sample
+// weekend, so a friend free on those days can take any of the sample stays.
+export const sampleOption = {
+  destination: "Lake country",
+  startDate: "2027-06-12",
+  endDate: "2027-06-14",
+  styles: [] as string[],
+};
+
 export const stays: Stay[] = [
   {
     name: "Lake House",

@@ -11,6 +11,16 @@ import {
   type RawDetails,
   stayOptions,
 } from "../friend-input.ts";
+import {
+  parseListingInput,
+  parseOptionInput,
+  parseStayInput,
+  parseTravelInput,
+  type RawListing,
+  type RawOption,
+  type RawStay,
+  type RawTravel,
+} from "../option-input.ts";
 import type { PublicState } from "../public-state.ts";
 import { getAuth } from "./auth.ts";
 import { type Db, getDb } from "./db.ts";
@@ -33,18 +43,31 @@ import {
 } from "./groups.ts";
 import {
   addCostItem,
+  addOption,
+  addStay,
+  addTravelEstimate,
+  attachListing,
   deleteUser,
+  duplicateTravelMessage,
   ensureTrip,
+  findOwner,
   getMyDetails,
   listCostItems,
   listStays,
   loadSampleGroup,
+  type Owned,
   publicState,
   removeCostItem,
+  removeOption,
+  removeStay,
+  removeTravelEstimate,
   removeUnlinkedFriend,
   removeUnlinkedFriends,
   type Trip,
   updateCostItem,
+  updateOption,
+  updateStay,
+  updateTravelEstimate,
   upsertMyDetails,
 } from "./repo.ts";
 import { user as userTable } from "./schema.ts";
@@ -78,12 +101,41 @@ async function memberAccess(groupId: string): Promise<Access | undefined> {
 const notFound = { ok: false, error: notFoundMessage } as const;
 const organizerOnly = { ok: false, error: organizerOnlyMessage } as const;
 
+const forbiddenMessage =
+  "Only the person who added this, or the organizer, can change it.";
+
+// The state for the caller, who sees edit buttons only on what they may change.
+function stateFor(access: Access): Promise<PublicState> {
+  return publicState(access.db, access.trip, {
+    userId: access.user.id,
+    isOrganizer: access.isOrganizer,
+  });
+}
+
+// One check for every edit and remove: the row must be on the group's trip,
+// and the caller must have added it or be the organizer. A row with no author
+// (the sample, or migrated data) can only be changed by the organizer.
+async function checkChange(
+  access: Access,
+  kind: Owned,
+  id: unknown,
+  missing: string,
+): Promise<{ ok: false; error: string } | undefined> {
+  const owner = await findOwner(access.db, access.trip.id, kind, Number(id));
+  if (!owner) return { ok: false, error: missing };
+  if (access.isOrganizer) return undefined;
+  if (owner.createdBy !== null && owner.createdBy === access.user.id) {
+    return undefined;
+  }
+  return { ok: false, error: forbiddenMessage };
+}
+
 // Undefined when the user is not in the group.
 export async function loadState(
   groupId: string,
 ): Promise<PublicState | undefined> {
   const access = await memberAccess(groupId);
-  return access && publicState(access.db, access.trip);
+  return access && stateFor(access);
 }
 
 // Saves the signed-in member's own details. There is no friend or member id to
@@ -112,7 +164,7 @@ export async function saveMyDetailsAction(
     .where(eq(userTable.id, user.id));
   const name = (row?.name ?? user.name).trim() || "Member";
   await upsertMyDetails(db, trip.id, user.id, name, parsed.details);
-  return { ok: true, state: await publicState(db, trip) };
+  return { ok: true, state: await stateFor(access) };
 }
 
 // The caller's own details, or undefined if they have none yet or are not in
@@ -146,22 +198,225 @@ export async function removeUnlinkedEntryAction(
   if (!(await removeUnlinkedFriend(access.db, access.trip.id, Number(id)))) {
     return { ok: false, error: "That entry is not on this trip." };
   }
-  return { ok: true, state: await publicState(access.db, access.trip) };
+  return { ok: true, state: await stateFor(access) };
 }
 
+const optionMissing = "That option is not on this trip.";
+const stayMissing = "That stay is not on this trip.";
+const costMissing = "That cost is not on this trip.";
+const travelMissing = "That travel estimate is not on this trip.";
+
+// The option must be one of this group's, or nothing is added.
+async function optionOnTrip(access: Access, optionId: unknown) {
+  const id = Number(optionId);
+  return (
+    Number.isInteger(id) &&
+    (await findOwner(access.db, access.trip.id, "option", id)) !== undefined
+  );
+}
+
+// Any member can add an option. It shows who suggested it.
+export async function addOptionAction(
+  groupId: string,
+  raw: RawOption,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  const parsed = parseOptionInput(raw);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  const added = await addOption(
+    access.db,
+    access.trip.id,
+    access.user.id,
+    parsed.value,
+  );
+  if (!added.ok) return { ok: false, error: added.error };
+  return { ok: true, state: await stateFor(access) };
+}
+
+// Only whoever suggested the option, or the organizer.
+export async function editOptionAction(
+  groupId: string,
+  id: number,
+  raw: RawOption,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  const denied = await checkChange(access, "option", id, optionMissing);
+  if (denied) return denied;
+  const parsed = parseOptionInput(raw);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  await updateOption(access.db, access.trip.id, Number(id), parsed.value);
+  return { ok: true, state: await stateFor(access) };
+}
+
+// Only whoever suggested the option, or the organizer. It deletes everything
+// under the option, so the page asks first.
+export async function removeOptionAction(
+  groupId: string,
+  id: number,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  const denied = await checkChange(access, "option", id, optionMissing);
+  if (denied) return denied;
+  await removeOption(access.db, access.trip.id, Number(id));
+  return { ok: true, state: await stateFor(access) };
+}
+
+// Any member can add a stay to any option.
+export async function addStayAction(
+  groupId: string,
+  optionId: number,
+  raw: RawStay,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  if (!(await optionOnTrip(access, optionId))) {
+    return { ok: false, error: optionMissing };
+  }
+  const parsed = parseStayInput(raw);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  const added = await addStay(
+    access.db,
+    access.trip.id,
+    Number(optionId),
+    access.user.id,
+    parsed.value,
+  );
+  if (!added?.ok) return { ok: false, error: added?.error ?? optionMissing };
+  return { ok: true, state: await stateFor(access) };
+}
+
+export async function editStayAction(
+  groupId: string,
+  id: number,
+  raw: RawStay,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  const denied = await checkChange(access, "stay", id, stayMissing);
+  if (denied) return denied;
+  const parsed = parseStayInput(raw);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  await updateStay(access.db, access.trip.id, Number(id), parsed.value);
+  return { ok: true, state: await stateFor(access) };
+}
+
+// Any member can add the real listing to an estimate. The estimate becomes
+// that listing, as the same stay.
+export async function addListingAction(
+  groupId: string,
+  id: number,
+  raw: RawListing,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  if (!(await findOwner(access.db, access.trip.id, "stay", Number(id)))) {
+    return { ok: false, error: stayMissing };
+  }
+  const parsed = parseListingInput(raw);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  const done = await attachListing(
+    access.db,
+    access.trip.id,
+    Number(id),
+    parsed.value,
+  );
+  if (!done) return { ok: false, error: "That stay is already a listing." };
+  return { ok: true, state: await stateFor(access) };
+}
+
+export async function removeStayAction(
+  groupId: string,
+  id: number,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  const denied = await checkChange(access, "stay", id, stayMissing);
+  if (denied) return denied;
+  await removeStay(access.db, access.trip.id, Number(id));
+  return { ok: true, state: await stateFor(access) };
+}
+
+// Any member can add a travel estimate to any option.
+export async function addTravelAction(
+  groupId: string,
+  optionId: number,
+  raw: RawTravel,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  if (!(await optionOnTrip(access, optionId))) {
+    return { ok: false, error: optionMissing };
+  }
+  const parsed = parseTravelInput(raw);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  const added = await addTravelEstimate(
+    access.db,
+    access.trip.id,
+    Number(optionId),
+    access.user.id,
+    parsed.value,
+  );
+  if (!added?.ok) return { ok: false, error: added?.error ?? optionMissing };
+  return { ok: true, state: await stateFor(access) };
+}
+
+export async function editTravelAction(
+  groupId: string,
+  id: number,
+  raw: RawTravel,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  const denied = await checkChange(access, "travel", id, travelMissing);
+  if (denied) return denied;
+  const parsed = parseTravelInput(raw);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  const done = await updateTravelEstimate(
+    access.db,
+    access.trip.id,
+    Number(id),
+    parsed.value,
+  );
+  if (done === "duplicate") {
+    return { ok: false, error: duplicateTravelMessage };
+  }
+  return { ok: true, state: await stateFor(access) };
+}
+
+export async function removeTravelAction(
+  groupId: string,
+  id: number,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  const denied = await checkChange(access, "travel", id, travelMissing);
+  if (denied) return denied;
+  await removeTravelEstimate(access.db, access.trip.id, Number(id));
+  return { ok: true, state: await stateFor(access) };
+}
+
+// Any member can add a cost to any option.
 export async function addCostItemAction(
   groupId: string,
+  optionId: number,
   raw: RawCostItem,
 ): Promise<ActionResult> {
   const access = await memberAccess(groupId);
   if (!access) return notFound;
+  if (!(await optionOnTrip(access, optionId))) {
+    return { ok: false, error: optionMissing };
+  }
   const parsed = parseCostInput(raw);
   if (!parsed.ok) return { ok: false, error: parsed.error };
-  await addCostItem(access.db, access.trip.id, parsed.item);
-  return { ok: true, state: await publicState(access.db, access.trip) };
+  await addCostItem(access.db, Number(optionId), parsed.item, access.user.id);
+  return { ok: true, state: await stateFor(access) };
 }
 
-// The item must belong to the group's trip, or nothing changes.
+// The item must belong to the group's trip, and be the caller's own or the
+// organizer's to change, or nothing changes.
 export async function editCostItemAction(
   groupId: string,
   id: number,
@@ -169,12 +424,12 @@ export async function editCostItemAction(
 ): Promise<ActionResult> {
   const access = await memberAccess(groupId);
   if (!access) return notFound;
+  const denied = await checkChange(access, "cost", id, costMissing);
+  if (denied) return denied;
   const parsed = parseCostInput(raw);
   if (!parsed.ok) return { ok: false, error: parsed.error };
-  if (!(await updateCostItem(access.db, access.trip.id, id, parsed.item))) {
-    return { ok: false, error: "That cost is not on this trip." };
-  }
-  return { ok: true, state: await publicState(access.db, access.trip) };
+  await updateCostItem(access.db, access.trip.id, Number(id), parsed.item);
+  return { ok: true, state: await stateFor(access) };
 }
 
 export async function removeCostItemAction(
@@ -183,10 +438,10 @@ export async function removeCostItemAction(
 ): Promise<ActionResult> {
   const access = await memberAccess(groupId);
   if (!access) return notFound;
-  if (!(await removeCostItem(access.db, access.trip.id, id))) {
-    return { ok: false, error: "That cost is not on this trip." };
-  }
-  return { ok: true, state: await publicState(access.db, access.trip) };
+  const denied = await checkChange(access, "cost", id, costMissing);
+  if (denied) return denied;
+  await removeCostItem(access.db, access.trip.id, Number(id));
+  return { ok: true, state: await stateFor(access) };
 }
 
 // Organizer only.
@@ -197,7 +452,7 @@ export async function loadSampleGroupAction(
   if (!access) return notFound;
   if (!access.isOrganizer) return organizerOnly;
   await loadSampleGroup(access.db, access.trip.id);
-  return { ok: true, state: await publicState(access.db, access.trip) };
+  return { ok: true, state: await stateFor(access) };
 }
 
 // Organizer only.
@@ -206,7 +461,7 @@ export async function clearGroupAction(groupId: string): Promise<ActionResult> {
   if (!access) return notFound;
   if (!access.isOrganizer) return organizerOnly;
   await removeUnlinkedFriends(access.db, access.trip.id);
-  return { ok: true, state: await publicState(access.db, access.trip) };
+  return { ok: true, state: await stateFor(access) };
 }
 
 export type CreateGroupResult =

@@ -10,6 +10,7 @@ import {
   ensureTrip,
   listCostItems,
   listFriends,
+  listOptions,
   listStays,
   listTrips,
   loadSampleGroup,
@@ -59,7 +60,8 @@ describe("owners", () => {
   it("deleting an organizer deletes the group and trip, and keeps everyone else's", async () => {
     const mine = await ensureTrip(connection.db, mineGroup);
     await loadSampleGroup(connection.db, mine.id);
-    await addCostItem(connection.db, mine.id, {
+    const [option] = await listOptions(connection.db, mine.id);
+    await addCostItem(connection.db, option?.id as number, {
       name: "Fuel",
       category: "travel",
       amount: 10,

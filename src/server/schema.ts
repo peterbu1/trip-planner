@@ -158,36 +158,100 @@ export const friends = pgTable(
   ],
 );
 
-export const stays = pgTable("stays", {
+// A destination the group is considering. A trip holds several. The dates are
+// null for an option migrated from a trip whose dates could not be derived:
+// it stays editable, and no plan can work until dates are set.
+export const tripOptions = pgTable("trip_options", {
   id: serial("id").primaryKey(),
   tripId: integer("trip_id")
     .notNull()
     .references(() => trips.id, { onDelete: "cascade" }),
+  destination: text("destination").notNull(),
+  startDate: text("start_date"),
+  endDate: text("end_date"),
+  styles: text("styles").array().notNull().default([]),
+  // Who suggested it. Null for the sample and for options migrated from a
+  // trip: only the organizer can change those.
+  createdBy: text("created_by").references(() => user.id, {
+    onDelete: "set null",
+  }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const stayKinds = ["estimate", "listing"] as const;
+
+// An estimate has a price range. A listing is real: link, name, total price,
+// beds and amenities. `total_price` is the listing's price, or the high end of
+// an estimate, because budgets are checked against the higher end.
+export const stays = pgTable("stays", {
+  id: serial("id").primaryKey(),
+  optionId: integer("option_id")
+    .notNull()
+    .references(() => tripOptions.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
-  weekend: text("weekend").notNull(),
+  weekend: text("weekend").notNull().default(""),
   date: text("date"),
+  kind: text("kind", { enum: stayKinds }).notNull().default("listing"),
+  priceLow: doublePrecision("price_low"),
   totalPrice: doublePrecision("total_price").notNull(),
-  beds: integer("beds").notNull(),
-  amenities: text("amenities").array().notNull(),
+  // Stored only, never fetched.
+  link: text("link"),
+  // Null means unknown (an estimate may leave them out).
+  beds: integer("beds"),
+  amenities: text("amenities").array(),
+  createdBy: text("created_by").references(() => user.id, {
+    onDelete: "set null",
+  }),
 });
 
 export const costItems = pgTable(
   "cost_items",
   {
     id: serial("id").primaryKey(),
-    tripId: integer("trip_id")
+    optionId: integer("option_id")
       .notNull()
-      .references(() => trips.id, { onDelete: "cascade" }),
+      .references(() => tripOptions.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     category: text("category", { enum: costCategories }).notNull(),
     amount: doublePrecision("amount").notNull(),
     perPerson: boolean("per_person").notNull(),
     optional: boolean("optional").notNull().default(false),
+    createdBy: text("created_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
     check(
       "cost_items_category_check",
       sql`${table.category} in ('travel', 'food', 'activity', 'other')`,
+    ),
+  ],
+);
+
+export const travelModeValues = ["drive", "fly"] as const;
+
+// What getting to an option costs one person from a starting city. One per
+// city and option; `city_key` is the city lower-cased with spaces collapsed.
+export const travelEstimates = pgTable(
+  "travel_estimates",
+  {
+    id: serial("id").primaryKey(),
+    optionId: integer("option_id")
+      .notNull()
+      .references(() => tripOptions.id, { onDelete: "cascade" }),
+    city: text("city").notNull(),
+    cityKey: text("city_key").notNull(),
+    mode: text("mode", { enum: travelModeValues }).notNull(),
+    low: doublePrecision("low").notNull(),
+    high: doublePrecision("high").notNull(),
+    createdBy: text("created_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
+  },
+  (table) => [
+    uniqueIndex("travel_estimates_option_city_unique").on(
+      table.optionId,
+      table.cityKey,
     ),
   ],
 );
