@@ -23,6 +23,12 @@ import {
 } from "../option-input.ts";
 import type { PublicState } from "../public-state.ts";
 import { parseMessage } from "../vote-input.ts";
+import { readAiSettings } from "./ai/config.ts";
+import {
+  type RawSuggestRequest,
+  requestSuggestions,
+  resolveProvider,
+} from "./ai/suggestions.ts";
 import { getAuth } from "./auth.ts";
 import { type Db, getDb } from "./db.ts";
 import {
@@ -136,6 +142,8 @@ async function checkChange(
   const owner = await findOwner(access.db, access.trip.id, kind, Number(id));
   if (!owner) return { ok: false, error: missing };
   if (access.isOrganizer) return undefined;
+  // What the AI feature made has no author: any member may change it.
+  if (owner.ai) return undefined;
   if (owner.createdBy !== null && owner.createdBy === access.user.id) {
     return undefined;
   }
@@ -276,6 +284,39 @@ export async function removeOptionAction(
     return { ok: false, error: votingClosedOptionsMessage };
   }
   return { ok: true, state: await stateFor(access) };
+}
+
+export type SuggestResult =
+  | { ok: true; state: PublicState; message: string }
+  | { ok: false; error: string };
+
+// Any member can ask. It takes no ids: the group is checked, the call happens
+// here on the server, and the model sees only dates, starting cities and
+// interests.
+export async function suggestDestinationsAction(
+  groupId: string,
+  raw: RawSuggestRequest,
+): Promise<SuggestResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  const settings = readAiSettings();
+  const done = await requestSuggestions(
+    access.db,
+    access.trip,
+    access.user.id,
+    typeof raw === "object" && raw !== null ? raw : ({} as RawSuggestRequest),
+    { settings, provider: resolveProvider(settings) },
+  );
+  if (!done.ok) return done;
+  const skipped =
+    done.dropped > 0
+      ? ` ${done.dropped} other suggestion${done.dropped === 1 ? " was" : "s were"} left out because ${done.dropped === 1 ? "it" : "they"} did not pass our checks.`
+      : "";
+  return {
+    ok: true,
+    state: await stateFor(access),
+    message: `Added ${done.added} AI suggestion${done.added === 1 ? "" : "s"}.${skipped}`,
+  };
 }
 
 // ---- Votes and messages --------------------------------------------------

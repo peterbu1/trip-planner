@@ -37,6 +37,10 @@ export default defineConfig({
       RESEND_API_KEY: "",
       EMAIL_FROM: "",
       CONTACT_EMAIL: "",
+      // A built-in fake model, never the real one.
+      AI_SUGGESTIONS_FAKE: "1",
+      GEMINI_API_KEY: "",
+      AI_SUGGESTIONS_ENABLED: "true",
     },
   },
 });

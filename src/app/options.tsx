@@ -25,6 +25,7 @@ import {
   removeOptionAction,
   removeStayAction,
   removeTravelAction,
+  suggestDestinationsAction,
 } from "../server/actions.ts";
 import type { Plan } from "../solver.ts";
 import {
@@ -834,8 +835,22 @@ function OptionCard({
           {option.styles.length > 0 && ` · ${option.styles.join(", ")}`}
         </p>
         <p className="text-sm text-slate-700">
+          {option.aiGenerated && (
+            <span className="mr-2 rounded bg-violet-100 px-1.5 py-0.5 font-semibold text-violet-900">
+              AI
+            </span>
+          )}
           Suggested by {option.suggestedBy}
         </p>
+        {option.aiGenerated && (
+          <>
+            {option.pitch && <p>{option.pitch}</p>}
+            <p className="text-sm font-medium text-slate-700">
+              Estimates, not live prices. An AI guessed them, so check them
+              before you book.
+            </p>
+          </>
+        )}
         {option.canEdit && mode === "none" && (
           <p className="flex flex-wrap gap-2">
             <button
@@ -959,6 +974,104 @@ function OptionCard({
   );
 }
 
+// ---- AI suggestions ------------------------------------------------------
+
+function AiSuggest({
+  groupId,
+  state,
+  onState,
+}: {
+  groupId: string;
+  state: PublicState;
+  onState: (state: PublicState) => void;
+}) {
+  const [value, setValue] = useState({ startDate: "", endDate: "" });
+  const [adult, setAdult] = useState(false);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { available, message, needsAgeConfirmation } = state.aiSuggestions;
+
+  if (!available) {
+    return (
+      <section aria-label="AI suggestions" className="space-y-2">
+        <h3 className="text-lg font-semibold">AI suggestions</h3>
+        <p>{message}</p>
+      </section>
+    );
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setNote("");
+    const result = await suggestDestinationsAction(groupId, {
+      ...value,
+      confirmAdult: adult,
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setError("");
+    setNote(result.message);
+    onState(result.state);
+  }
+
+  return (
+    <section aria-label="AI suggestions" className="space-y-3">
+      <h3 className="text-lg font-semibold">Not sure where to go?</h3>
+      <p className="text-sm text-slate-700">
+        An AI can suggest three destinations. It is told only your dates, the
+        group's starting cities and general interests, never names, budgets or
+        messages. Its prices are estimates, not live prices.
+      </p>
+      <form onSubmit={submit} noValidate className="space-y-3">
+        <div className="flex flex-wrap gap-3">
+          <Field label="Suggestion start date">
+            <input
+              type="date"
+              value={value.startDate}
+              onChange={(e) =>
+                setValue({ ...value, startDate: e.target.value })
+              }
+              className={inputClass}
+            />
+          </Field>
+          <Field label="Suggestion end date">
+            <input
+              type="date"
+              value={value.endDate}
+              onChange={(e) => setValue({ ...value, endDate: e.target.value })}
+              className={inputClass}
+            />
+          </Field>
+        </div>
+        {needsAgeConfirmation && (
+          <label className="flex items-center gap-2 font-medium">
+            <input
+              type="checkbox"
+              checked={adult}
+              onChange={(e) => setAdult(e.target.checked)}
+            />
+            I'm 18 or older
+          </label>
+        )}
+        <Alert text={error} />
+        {note !== "" && <p role="status">{note}</p>}
+        <button
+          type="submit"
+          disabled={busy}
+          className={`${buttonClass} ${primaryClass}`}
+        >
+          {busy ? "Asking…" : "Suggest destinations"}
+        </button>
+      </form>
+    </section>
+  );
+}
+
 // ---- All options ---------------------------------------------------------
 
 export function OptionsSection({
@@ -991,15 +1104,18 @@ export function OptionsSection({
         />
       ))}
       {state.voting.open ? (
-        <section aria-label="Suggest a destination" className="space-y-3">
-          <h3 className="text-lg font-semibold">Suggest a destination</h3>
-          <OptionForm
-            initial={emptyOption}
-            submitLabel="Add option"
-            error={error}
-            onSubmit={(raw) => run(addOptionAction(groupId, raw))}
-          />
-        </section>
+        <>
+          <section aria-label="Suggest a destination" className="space-y-3">
+            <h3 className="text-lg font-semibold">Suggest a destination</h3>
+            <OptionForm
+              initial={emptyOption}
+              submitLabel="Add option"
+              error={error}
+              onSubmit={(raw) => run(addOptionAction(groupId, raw))}
+            />
+          </section>
+          <AiSuggest groupId={groupId} state={state} onState={onState} />
+        </>
       ) : (
         <p>
           Voting is closed, so options cannot be added or deleted. Stays, costs

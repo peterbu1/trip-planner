@@ -186,6 +186,11 @@ export const tripOptions = pgTable("trip_options", {
   createdBy: text("created_by").references(() => user.id, {
     onDelete: "set null",
   }),
+  // Made by the AI suggestion feature. It has no author, and any member can
+  // change it, with its stay, costs and travel.
+  aiGenerated: boolean("ai_generated").notNull().default(false),
+  // A short pitch, set only for AI suggestions.
+  pitch: text("pitch"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -317,3 +322,22 @@ export const friendCostOptIns = pgTable(
   },
   (table) => [primaryKey({ columns: [table.friendId, table.costItemId] })],
 );
+
+// One row per call to the suggestion service, used to apply the limits. It
+// holds no user id and no content: only the group and the day (UTC).
+export const aiUsage = pgTable("ai_usage", {
+  id: serial("id").primaryKey(),
+  groupId: text("group_id")
+    .notNull()
+    .references(() => groups.id, { onDelete: "cascade" }),
+  day: text("day").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+// A member who confirmed they are 18 or older before using AI suggestions.
+export const aiAgeConfirmations = pgTable("ai_age_confirmations", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  confirmedAt: timestamp("confirmed_at").notNull().defaultNow(),
+});

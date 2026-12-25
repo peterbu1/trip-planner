@@ -42,7 +42,11 @@ export interface PublicOption {
   startDate: string | null;
   endDate: string | null;
   styles: string[];
+  // "AI suggestion" for an option the app suggested.
   suggestedBy: string;
+  // True for an AI suggestion: its prices are estimates, not live prices.
+  aiGenerated: boolean;
+  pitch: string | null;
   canEdit: boolean;
   stays: PublicStay[];
   costs: PublicCost[];
@@ -78,6 +82,15 @@ export interface PublicMessage {
   canDelete: boolean;
 }
 
+// Whether the viewer can ask for AI suggestions. No quota numbers.
+export interface PublicAiSuggestions {
+  available: boolean;
+  // Why it is not available, or null.
+  message: string | null;
+  // The viewer has not yet confirmed they are 18 or older.
+  needsAgeConfirmation: boolean;
+}
+
 // What the browser may see. It never holds budgets, must-haves, anyone's
 // total or anyone's starting city.
 export interface PublicState {
@@ -90,4 +103,5 @@ export interface PublicState {
   amenities: string[];
   voting: PublicVoting;
   messages: PublicMessage[];
+  aiSuggestions: PublicAiSuggestions;
 }

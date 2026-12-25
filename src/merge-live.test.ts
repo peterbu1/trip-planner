@@ -10,6 +10,8 @@ function option(id: number, votes: number): PublicOption {
     endDate: null,
     styles: [],
     suggestedBy: "Olive",
+    aiGenerated: false,
+    pitch: null,
     canEdit: false,
     stays: [],
     costs: [],
@@ -30,6 +32,11 @@ function stateWith(options: PublicOption[], text = ""): PublicState {
     options,
     unlinked: [],
     amenities: [],
+    aiSuggestions: {
+      available: false,
+      message: null,
+      needsAgeConfirmation: false,
+    },
     voting: {
       open: true,
       tiedOptionIds: [],

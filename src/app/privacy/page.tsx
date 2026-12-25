@@ -42,6 +42,10 @@ export default function PrivacyPage() {
           </li>
           <li>Your votes and the messages you post to a group.</li>
           <li>
+            Whether you confirmed you are 18 or older, for AI suggestions. Per
+            group we keep a count of AI requests per day, with no content.
+          </li>
+          <li>
             Invite links, stored only as a hash, so a link cannot be read back.
           </li>
         </ul>
@@ -57,12 +61,32 @@ export default function PrivacyPage() {
         </p>
       </section>
       <section className="space-y-2">
+        <h2 className="text-xl font-semibold">AI suggestions</h2>
+        <p>
+          When a member asks for AI destination suggestions, the server sends
+          Google (the Gemini API) the trip dates you typed, the group's starting
+          cities (listed once each, with no names) and general interests. It
+          never sends names, emails, budgets, must-haves, ruled-out places or
+          messages. The suggestions it returns are saved as estimates, not live
+          prices, and any member can edit or remove them.
+        </p>
+        <p>
+          We use Google's free tier. Google says content sent on the free tier
+          is used to improve Google products and may be read by people. You must
+          be 18 or older to use AI suggestions, and we ask you to confirm before
+          your first request. Do not type anything private into interests or
+          cities. Suggestions list a fare from each starting city, so in a small
+          group others may be able to guess who starts where.
+        </p>
+      </section>
+      <section className="space-y-2">
         <h2 className="text-xl font-semibold">Services that handle data</h2>
         <ul className="list-disc space-y-1 pl-5">
           <li>Vercel hosts the app.</li>
           <li>Neon stores the database.</li>
           <li>Google, if you sign in with Google.</li>
           <li>Resend, if you ask for an emailed sign-in link.</li>
+          <li>Google (Gemini API), if a member asks for AI suggestions.</li>
         </ul>
       </section>
       <section className="space-y-2">
