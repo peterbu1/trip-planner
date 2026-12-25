@@ -87,6 +87,21 @@ simulated friends.
   be http or https, shown with `rel="noopener noreferrer"`, and never fetched
   (`no-fetch.test.ts`). The CLI, `simulate` and the Claude agent still work
   on one option's stays at a time.
+- Votes and messages (`src/server/votes.ts`, `src/vote-input.ts`): each
+  member, the organizer included, has one vote for one option and can change
+  or withdraw it until the organizer closes voting. The group sees totals
+  only (`PublicOption.votes`); each member sees their own vote
+  (`voting.myVoteOptionId`). `workable` is `plans.length > 0` and a boolean
+  only; a not workable option can still be voted for. Closing makes the
+  leader the winner, or, on a tie, the organizer picks from the tied options.
+  After close, votes are locked and options cannot be added or deleted
+  (stays, costs and travel can still change). The organizer can reopen:
+  the winner clears, votes stay. Removing a member drops their vote. One
+  message board per group: plain text, at most 1000 characters, five posts
+  a minute per member; authors delete their own, the organizer any; a
+  removed member's posts show "A former member". The group page polls
+  `loadState` about every 15 seconds while visible and merges only votes and
+  messages (`src/merge-live.ts`), so open forms and drafts are untouched.
 - Groups: a group owns one trip, and a user can be in many groups.
   `src/server/groups.ts` holds groups, members, invite links (only a token
   hash is stored), the member cap and removal. Each function takes the user id

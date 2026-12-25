@@ -50,6 +50,13 @@
       "when": 1798162510112,
       "tag": "0006_options",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798166238225,
+      "tag": "0007_fantastic_silver_sable",
+      "breakpoints": true
     }
   ]
 }

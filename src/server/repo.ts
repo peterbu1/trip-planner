@@ -45,6 +45,13 @@ import {
   trips,
   user,
 } from "./schema.ts";
+import {
+  isVotingClosed,
+  listMessages,
+  myVote,
+  tallyVotes,
+  votingState,
+} from "./votes.ts";
 
 export interface Trip {
   id: number;
@@ -170,6 +177,8 @@ export async function createOption(
 
 export type Added<T> = { ok: true; value: T } | { ok: false; error: string };
 
+export const votingClosedOptionsMessage =
+  "Voting is closed, so options cannot be added or deleted. Ask the organizer to reopen voting.";
 export const optionLimitMessage = `A group can compare at most ${maxOptions} options.`;
 export const stayLimitMessage = `An option can hold at most ${maxStaysPerOption} stays.`;
 export const duplicateTravelMessage =
@@ -185,6 +194,9 @@ export async function addOption(
   return db.transaction(async (tx) => {
     // Makes two adds at the same moment wait, so the limit holds.
     await tx.execute(sql`select pg_advisory_xact_lock(${tripId})`);
+    if (await isVotingClosed(tx, tripId)) {
+      return { ok: false, error: votingClosedOptionsMessage };
+    }
     const count = (await optionRows(tx, tripId)).length;
     if (count >= maxOptions) return { ok: false, error: optionLimitMessage };
     return { ok: true, value: await createOption(tx, tripId, option, userId) };
@@ -207,17 +219,22 @@ export async function updateOption(
   return rows.length > 0;
 }
 
-// Deletes the option and, by cascade, its stays, costs and travel estimates.
+// Deletes the option and, by cascade, its stays, costs, travel estimates and
+// votes. Not allowed once voting is closed.
 export async function removeOption(
   db: Db,
   tripId: number,
   id: number,
 ): Promise<boolean> {
-  const rows = await db
-    .delete(tripOptions)
-    .where(and(eq(tripOptions.id, id), eq(tripOptions.tripId, tripId)))
-    .returning({ id: tripOptions.id });
-  return rows.length > 0;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${tripId})`);
+    if (await isVotingClosed(tx, tripId)) return false;
+    const rows = await tx
+      .delete(tripOptions)
+      .where(and(eq(tripOptions.id, id), eq(tripOptions.tripId, tripId)))
+      .returning({ id: tripOptions.id });
+    return rows.length > 0;
+  });
 }
 
 export type Owned = "option" | "stay" | "cost" | "travel";
@@ -918,24 +935,39 @@ export async function publicState(
   trip: Trip,
   viewer?: Viewer,
 ): Promise<PublicState> {
-  const [group, options, stayRows, costRows, travelRows, unlinked, city] =
-    await Promise.all([
-      listFriends(db, trip.id),
-      listOptions(db, trip.id),
-      db
-        .select({ stay: stays })
-        .from(stays)
-        .innerJoin(tripOptions, eq(tripOptions.id, stays.optionId))
-        .where(eq(tripOptions.tripId, trip.id))
-        .orderBy(asc(stays.id)),
-      listCostRows(db, trip.id),
-      listTravel(db, trip.id),
-      listUnlinked(db, trip.id),
-      db
-        .select({ defaultCity: groups.defaultCity })
-        .from(groups)
-        .where(eq(groups.id, trip.groupId)),
-    ]);
+  const [
+    group,
+    options,
+    stayRows,
+    costRows,
+    travelRows,
+    unlinked,
+    city,
+    counts,
+    voting,
+    board,
+    mineVote,
+  ] = await Promise.all([
+    listFriends(db, trip.id),
+    listOptions(db, trip.id),
+    db
+      .select({ stay: stays })
+      .from(stays)
+      .innerJoin(tripOptions, eq(tripOptions.id, stays.optionId))
+      .where(eq(tripOptions.tripId, trip.id))
+      .orderBy(asc(stays.id)),
+    listCostRows(db, trip.id),
+    listTravel(db, trip.id),
+    listUnlinked(db, trip.id),
+    db
+      .select({ defaultCity: groups.defaultCity })
+      .from(groups)
+      .where(eq(groups.id, trip.groupId)),
+    tallyVotes(db, trip.id),
+    votingState(db, trip.id),
+    listMessages(db, trip.id, trip.groupId),
+    viewer ? myVote(db, trip.id, viewer.userId) : Promise.resolve(null),
+  ]);
   const defaultCity = city[0]?.defaultCity ?? "";
 
   const publicOptions: PublicOption[] = options.map((option) => {
@@ -1005,6 +1037,10 @@ export async function publicState(
       travelNote: travelNote(estimates, defaultCity),
       plans,
       blockers,
+      votes: counts.get(option.id) ?? 0,
+      // A boolean only: it never says whose limit or which one.
+      workable: plans.length > 0,
+      isWinner: voting.winnerOptionId === option.id,
     };
   });
 
@@ -1016,6 +1052,22 @@ export async function publicState(
     options: publicOptions,
     amenities,
     unlinked,
+    voting: {
+      open: voting.open,
+      tiedOptionIds: voting.tiedOptionIds,
+      winnerOptionId: voting.winnerOptionId,
+      myVoteOptionId: mineVote,
+    },
+    messages: board.map((m) => ({
+      id: m.id,
+      author: m.author,
+      body: m.body,
+      createdAt: m.createdAt.toISOString(),
+      canDelete:
+        viewer !== undefined &&
+        (viewer.isOrganizer ||
+          (m.authorId !== null && m.authorId === viewer.userId)),
+    })),
   };
 }
 

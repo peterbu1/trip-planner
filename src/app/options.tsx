@@ -808,10 +808,13 @@ function dates(option: PublicOption): string {
 function OptionCard({
   option,
   groupId,
+  votingOpen,
   onState,
 }: {
   option: PublicOption;
   groupId: string;
+  // Once voting closes, options cannot be deleted.
+  votingOpen: boolean;
   onState: (state: PublicState) => void;
 }) {
   const [mode, setMode] = useState<"none" | "edit" | "confirm">("none");
@@ -843,17 +846,19 @@ function OptionCard({
             >
               Edit option
             </button>
-            <button
-              type="button"
-              aria-label={`Delete option ${option.destination}`}
-              className={small}
-              onClick={() => setMode("confirm")}
-            >
-              Delete option
-            </button>
+            {votingOpen && (
+              <button
+                type="button"
+                aria-label={`Delete option ${option.destination}`}
+                className={small}
+                onClick={() => setMode("confirm")}
+              >
+                Delete option
+              </button>
+            )}
           </p>
         )}
-        {mode === "confirm" && (
+        {mode === "confirm" && votingOpen && (
           <fieldset aria-label="Confirm delete" className="space-y-2">
             <p className="font-medium">
               Delete {option.destination} and all its stays, costs and travel
@@ -981,18 +986,26 @@ export function OptionsSection({
           key={option.id}
           option={option}
           groupId={groupId}
+          votingOpen={state.voting.open}
           onState={onState}
         />
       ))}
-      <section aria-label="Suggest a destination" className="space-y-3">
-        <h3 className="text-lg font-semibold">Suggest a destination</h3>
-        <OptionForm
-          initial={emptyOption}
-          submitLabel="Add option"
-          error={error}
-          onSubmit={(raw) => run(addOptionAction(groupId, raw))}
-        />
-      </section>
+      {state.voting.open ? (
+        <section aria-label="Suggest a destination" className="space-y-3">
+          <h3 className="text-lg font-semibold">Suggest a destination</h3>
+          <OptionForm
+            initial={emptyOption}
+            submitLabel="Add option"
+            error={error}
+            onSubmit={(raw) => run(addOptionAction(groupId, raw))}
+          />
+        </section>
+      ) : (
+        <p>
+          Voting is closed, so options cannot be added or deleted. Stays, costs
+          and travel estimates can still be edited.
+        </p>
+      )}
     </section>
   );
 }

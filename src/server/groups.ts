@@ -7,6 +7,7 @@ import {
   groupInvites,
   groupMembers,
   groups,
+  optionVotes,
   trips,
   user,
 } from "./schema.ts";
@@ -466,6 +467,15 @@ export async function removeMember(
       await tx
         .delete(friends)
         .where(and(eq(friends.tripId, trip.id), eq(friends.addedBy, memberId)));
+      // Their vote goes too. Their messages stay, shown as a former member.
+      await tx
+        .delete(optionVotes)
+        .where(
+          and(
+            eq(optionVotes.tripId, trip.id),
+            eq(optionVotes.userId, memberId),
+          ),
+        );
     }
     return { ok: true as const };
   });
