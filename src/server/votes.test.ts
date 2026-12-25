@@ -4,7 +4,13 @@ import type { PublicOption, PublicState } from "../public-state.ts";
 import { maxMessageLength, messageRateLimit } from "../vote-input.ts";
 import { type Connection, connectInMemory } from "./db.ts";
 import { notFoundMessage, organizerOnlyMessage } from "./groups.ts";
-import { optionVotes, tripOptions, trips } from "./schema.ts";
+import { createOption, ensureTrip } from "./repo.ts";
+import {
+  messages as messageTable,
+  optionVotes,
+  tripOptions,
+  trips,
+} from "./schema.ts";
 import { insertGroup, insertUser } from "./test-support.ts";
 
 const state = vi.hoisted(() => ({
@@ -265,6 +271,33 @@ describe("voting", () => {
     expect(named(s, "Lisbon").workable).toBe(true);
     // Porto has no stays yet, so there is nothing that could break a limit.
     expect(named(s, "Porto").workable).toBe(true);
+  });
+
+  it("does not mark an option before any friend has entered details", async () => {
+    const ids = await addTwo();
+    const s = need(await addStayAction(groupA, ids.lisbon, estimate));
+    expect(named(s, "Lisbon").workable).toBe(true);
+  });
+
+  it("does not mark an option that has no dates", async () => {
+    const trip = await ensureTrip(connection.db, groupA);
+    const undated = await createOption(connection.db, trip.id, {
+      destination: "Someday",
+      startDate: null,
+      endDate: null,
+      styles: [],
+    });
+    state.userId = "c";
+    need(await addStayAction(groupA, undated.id, estimate));
+    const s = need(
+      await saveMyDetailsAction(groupA, {
+        budget: "1",
+        dateRanges: [{ start: "2027-01-01", end: "2027-12-31" }],
+        mustHaves: [],
+        niceToHaves: [],
+      }),
+    );
+    expect(named(s, "Someday").workable).toBe(true);
   });
 });
 
@@ -559,5 +592,19 @@ describe("message board", () => {
     // Another member is not held back.
     state.userId = "d";
     need(await postMessageAction(groupA, "still fine"));
+  });
+
+  it("still counts deleted posts toward the limit, and keeps no text", async () => {
+    state.userId = "c";
+    for (let i = 0; i < messageRateLimit.count; i++) {
+      const s = need(await postMessageAction(groupA, `message ${i}`));
+      const id = s.messages.at(-1)?.id as number;
+      expect(need(await removeMessageAction(groupA, id)).messages).toEqual([]);
+    }
+    expect(failed(await postMessageAction(groupA, "one too many"))).toContain(
+      "too fast",
+    );
+    const stored = await connection.db.select().from(messageTable);
+    expect(stored.map((row) => row.body)).toEqual(stored.map(() => ""));
   });
 });

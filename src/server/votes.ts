@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import {
   maxMessagesShown,
   messageRateLimit,
@@ -262,7 +262,7 @@ export async function listMessages(
         eq(groupMembers.groupId, groupId),
       ),
     )
-    .where(eq(messages.tripId, tripId))
+    .where(and(eq(messages.tripId, tripId), isNull(messages.deletedAt)))
     .orderBy(desc(messages.id))
     .limit(maxMessagesShown);
   return rows.reverse().map((row) => ({
@@ -314,11 +314,13 @@ export async function removeMessage(
 ): Promise<boolean> {
   if (!Number.isInteger(id)) return false;
   const rows = await db
-    .delete(messages)
+    .update(messages)
+    .set({ body: "", deletedAt: new Date() })
     .where(
       and(
         eq(messages.id, id),
         eq(messages.tripId, tripId),
+        isNull(messages.deletedAt),
         who.isOrganizer ? undefined : eq(messages.authorId, who.userId),
       ),
     )

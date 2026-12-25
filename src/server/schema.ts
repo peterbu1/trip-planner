@@ -295,6 +295,9 @@ export const messages = pgTable("messages", {
   }),
   body: text("body").notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
+  // A deleted post keeps its row, with no text, so it still counts toward the
+  // posting limit.
+  deletedAt: timestamp("deleted_at"),
 });
 
 // Which optional cost items each friend pays for. Private, like a budget: only
