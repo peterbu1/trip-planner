@@ -45,11 +45,11 @@ Anyone with a sign-in can use the app (see `/privacy`).
 - Migrations run on the first request after a deploy. They take a Postgres
   advisory lock on a dedicated connection, so two serverless instances
   starting together are safe: the second waits, then finds nothing to apply.
-  Session locks need a direct connection, so set `DATABASE_URL_UNPOOLED` to
-  Neon's non-pooled string. Without it, migrations use `DATABASE_URL`, which
-  may not hold the lock reliably through the pooler.
+  Session locks need a direct connection, so with a pooled `DATABASE_URL` you
+  must set `DATABASE_URL_UNPOOLED` to Neon's non-pooled string.
 - Production refuses to start if `BETTER_AUTH_SECRET` is shorter than 32
-  characters, `DATABASE_URL` is missing, or `BETTER_AUTH_URL` is not https.
+  characters, `DATABASE_URL` is missing, `DATABASE_URL_UNPOOLED` is missing
+  beside a pooled address, or `BETTER_AUTH_URL` is not a bare https address.
 - `ANTHROPIC_API_KEY` is not needed: the web app uses the scripted agent.
 
 ## Secrets
@@ -62,7 +62,7 @@ Production). Never commit them.
 | `BETTER_AUTH_SECRET`                       | yes                | Random, 32+ characters (`openssl rand -base64 32`)                             |
 | `BETTER_AUTH_URL`                          | yes                | The Vercel production URL, https, no trailing slash                            |
 | `DATABASE_URL`                             | yes                | Neon pooled connection string                                                  |
-| `DATABASE_URL_UNPOOLED`                    | recommended        | Neon direct connection string, for migrations                                  |
+| `DATABASE_URL_UNPOOLED`                    | yes                | Neon direct connection string, for migrations                                  |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | for Google sign-in | Add redirect URI `<url>/api/auth/callback/google` to the existing OAuth client |
 | `RESEND_API_KEY`, `EMAIL_FROM`             | optional           | Emailed links need a verified domain                                           |
 | `CONTACT_EMAIL`                            | optional           | Shown on `/privacy`. Without it the page says to contact whoever invited you   |

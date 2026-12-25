@@ -15,7 +15,6 @@ describe("production database", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("DATABASE_URL", "");
     await expect(getDb()).rejects.toThrow(/DATABASE_URL/);
-    vi.unstubAllEnvs();
   });
 });
 

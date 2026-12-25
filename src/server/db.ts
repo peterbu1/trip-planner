@@ -8,6 +8,7 @@ import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
 import { drizzle as drizzlePostgres } from "drizzle-orm/postgres-js";
 import { migrate as migratePostgres } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+import { isPooledUrl } from "./auth-config.ts";
 import * as schema from "./schema.ts";
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -45,15 +46,9 @@ export function chooseKind(options: ConnectOptions): DbKind {
 export function postgresOptions(
   url: string,
 ): postgres.Options<Record<string, never>> {
-  let pooled = false;
-  try {
-    pooled = new URL(url).hostname.includes("-pooler");
-  } catch {
-    // The driver reports a bad URL itself.
-  }
   return {
     onnotice: () => {},
-    ...(pooled ? { prepare: false, max: 5 } : {}),
+    ...(isPooledUrl(url) ? { prepare: false, max: 5 } : {}),
   };
 }
 
@@ -65,6 +60,11 @@ const migrationLockId = 7_431_001;
 // first has finished, and then find nothing left to apply. Session locks need
 // a direct connection, hence `migrationUrl`.
 async function migrateWithLock(url: string): Promise<void> {
+  if (isPooledUrl(url)) {
+    throw new Error(
+      "DATABASE_URL_UNPOOLED must be set to the direct address when DATABASE_URL is pooled.",
+    );
+  }
   const client = postgres(url, { onnotice: () => {}, max: 1 });
   try {
     await client`select pg_advisory_lock(${migrationLockId})`;

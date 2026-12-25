@@ -39,6 +39,30 @@ describe("production checks", () => {
     ).toHaveLength(1);
   });
 
+  it("rejects an address that is not a bare https origin", () => {
+    for (const BETTER_AUTH_URL of [
+      "https://",
+      "https://trips.example.test/",
+      "https://trips.example.test/app",
+    ]) {
+      expect(productionProblems({ ...good, BETTER_AUTH_URL })).toHaveLength(1);
+    }
+  });
+
+  it("needs a direct address beside a pooled one", () => {
+    const pooled = {
+      ...good,
+      DATABASE_URL: "postgres://u:p@ep-x-pooler.example.test/trips",
+    };
+    expect(productionProblems(pooled)).toHaveLength(1);
+    expect(
+      productionProblems({
+        ...pooled,
+        DATABASE_URL_UNPOOLED: good.DATABASE_URL,
+      }),
+    ).toEqual([]);
+  });
+
   it("never prints a value in the error", () => {
     const bad = { ...good, BETTER_AUTH_SECRET: "secret-value" };
     expect(() => assertProductionEnv(bad)).toThrow(/BETTER_AUTH_SECRET/);

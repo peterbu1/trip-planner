@@ -39,6 +39,26 @@ export function devLinksExposed(env: Env = process.env): boolean {
   return env.NODE_ENV !== "production" && env.EXPOSE_DEV_LINKS === "1";
 }
 
+// A pooled database address (Neon puts "-pooler" in the host name).
+export function isPooledUrl(url: string): boolean {
+  try {
+    return new URL(url).hostname.includes("-pooler");
+  } catch {
+    // The driver reports a bad URL itself.
+    return false;
+  }
+}
+
+// An https address with no path and no trailing slash.
+function isHttpsOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
 // Problems that make a production start unsafe. Development and tests are
 // permissive. Each message names the variable, never its value.
 export function productionProblems(env: Env): string[] {
@@ -52,8 +72,15 @@ export function productionProblems(env: Env): string[] {
       "DATABASE_URL must be set (a host's disk is temporary, so PGlite would lose data)",
     );
   }
-  if (!(env.BETTER_AUTH_URL ?? "").startsWith("https://")) {
-    problems.push("BETTER_AUTH_URL must be the public https address");
+  if (isPooledUrl(env.DATABASE_URL ?? "") && !env.DATABASE_URL_UNPOOLED) {
+    problems.push(
+      "DATABASE_URL_UNPOOLED must be set to the direct address, for migrations",
+    );
+  }
+  if (!isHttpsOrigin(env.BETTER_AUTH_URL ?? "")) {
+    problems.push(
+      "BETTER_AUTH_URL must be the public https address, with no path or trailing slash",
+    );
   }
   return problems;
 }
