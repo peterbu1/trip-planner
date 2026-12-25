@@ -10,6 +10,7 @@ import {
   trips,
   user,
 } from "./schema.ts";
+import { dropVotes } from "./votes.ts";
 
 // Every function here takes the user's id and checks membership (or the
 // organizer role) itself. None returns a group the user does not belong to,
@@ -466,6 +467,8 @@ export async function removeMember(
       await tx
         .delete(friends)
         .where(and(eq(friends.tripId, trip.id), eq(friends.addedBy, memberId)));
+      // Their vote goes too. Their messages stay, shown as a former member.
+      await dropVotes(tx, trip.id, memberId);
     }
     return { ok: true as const };
   });

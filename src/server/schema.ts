@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   doublePrecision,
@@ -126,6 +127,13 @@ export const trips = pgTable("trips", {
   name: text("name").notNull(),
   destination: text("destination").notNull(),
   styles: text("styles").array().notNull().default([]),
+  // Null while voting is open. After the organizer closes voting, the winner
+  // is null only while a tie waits for the organizer's pick.
+  votingClosedAt: timestamp("voting_closed_at"),
+  winnerOptionId: integer("winner_option_id").references(
+    (): AnyPgColumn => tripOptions.id,
+    { onDelete: "set null" },
+  ),
 });
 
 // Holds each friend's private limits. Only server code may read this table.
@@ -255,6 +263,42 @@ export const travelEstimates = pgTable(
     ),
   ],
 );
+
+// One vote per member per trip. Deleting the option, the member or the trip
+// removes the vote.
+export const optionVotes = pgTable(
+  "option_votes",
+  {
+    tripId: integer("trip_id")
+      .notNull()
+      .references(() => trips.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    optionId: integer("option_id")
+      .notNull()
+      .references(() => tripOptions.id, { onDelete: "cascade" }),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.tripId, table.userId] })],
+);
+
+// The group's one message board, plain text. An author who deletes their
+// account leaves the message with no author.
+export const messages = pgTable("messages", {
+  id: serial("id").primaryKey(),
+  tripId: integer("trip_id")
+    .notNull()
+    .references(() => trips.id, { onDelete: "cascade" }),
+  authorId: text("author_id").references(() => user.id, {
+    onDelete: "set null",
+  }),
+  body: text("body").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  // A deleted post keeps its row, with no text, so it still counts toward the
+  // posting limit.
+  deletedAt: timestamp("deleted_at"),
+});
 
 // Which optional cost items each friend pays for. Private, like a budget: only
 // server code may read this table. Deleting either side removes the row.

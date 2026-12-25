@@ -1,18 +1,24 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { MyDetails } from "../friend-input.ts";
+import { mergeLive } from "../merge-live.ts";
 import type { PublicState } from "../public-state.ts";
 import {
   type ActionResult,
   clearGroupAction,
   loadSampleGroupAction,
+  loadState,
   removeUnlinkedEntryAction,
   setDefaultCityAction,
 } from "../server/actions.ts";
 import { DetailsForm } from "./details-form.tsx";
+import { MessageBoard } from "./message-board.tsx";
 import { OptionsSection } from "./options.tsx";
 import { buttonClass, inputClass, secondaryClass } from "./ui.ts";
+import { VotingSection } from "./votes.tsx";
+
+const livePollMs = 15_000;
 
 export function Planner({
   groupId,
@@ -29,6 +35,8 @@ export function Planner({
   initial: PublicState;
 }) {
   const [state, setState] = useState(initial);
+  const shown = useRef(state);
+  shown.current = state;
   const [error, setError] = useState("");
   const [cityText, setCityText] = useState(defaultCity);
   const [shownCity, setShownCity] = useState(defaultCity);
@@ -44,6 +52,31 @@ export function Planner({
         option: option.destination,
       })),
   );
+
+  // While the page is visible, look for changes to the options, votes and
+  // messages about every 15 seconds. Only those are merged in, so a form someone
+  // has open or text they are typing is never touched.
+  useEffect(() => {
+    let stopped = false;
+    async function check() {
+      if (document.visibilityState !== "visible") return;
+      const before = shown.current;
+      try {
+        const next = await loadState(groupId);
+        if (!next || stopped) return;
+        // Skip an answer that an action of our own has overtaken: it is older
+        // than what the page already shows.
+        setState((prev) => (prev === before ? mergeLive(prev, next) : prev));
+      } catch {
+        // Try again at the next check.
+      }
+    }
+    const timer = setInterval(check, livePollMs);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [groupId]);
 
   async function onOrganizerAction(
     action: (groupId: string) => Promise<ActionResult>,
@@ -149,6 +182,19 @@ export function Planner({
       </section>
 
       <OptionsSection groupId={groupId} state={state} onState={setState} />
+
+      <VotingSection
+        groupId={groupId}
+        isOrganizer={isOrganizer}
+        state={state}
+        onState={setState}
+      />
+
+      <MessageBoard
+        groupId={groupId}
+        messages={state.messages}
+        onState={setState}
+      />
 
       <section className="space-y-2">
         <h2 className="text-xl font-semibold">Group ({friendNames.length})</h2>

@@ -51,6 +51,31 @@ export interface PublicOption {
   travelNote: string;
   plans: Plan[];
   blockers: string[];
+  // How many members vote for it. Who voted is never shown.
+  votes: number;
+  // False when no plan works for the group. It never says whose limit or which
+  // one. A not workable option can still be voted for.
+  workable: boolean;
+  isWinner: boolean;
+}
+
+export interface PublicVoting {
+  open: boolean;
+  winnerOptionId: number | null;
+  // While voting is closed with no winner: the options tied for most votes.
+  tiedOptionIds: number[];
+  // The viewer's own vote only.
+  myVoteOptionId: number | null;
+}
+
+export interface PublicMessage {
+  id: number;
+  // A display name, or "A former member".
+  author: string;
+  // Plain text. Show it as text, never as HTML.
+  body: string;
+  createdAt: string;
+  canDelete: boolean;
 }
 
 // What the browser may see. It never holds budgets, must-haves, anyone's
@@ -63,4 +88,6 @@ export interface PublicState {
   unlinked: { id: number; name: string }[];
   // Amenity names from stays, which members can pick as must-haves.
   amenities: string[];
+  voting: PublicVoting;
+  messages: PublicMessage[];
 }

@@ -22,6 +22,7 @@ import {
   type RawTravel,
 } from "../option-input.ts";
 import type { PublicState } from "../public-state.ts";
+import { parseMessage } from "../vote-input.ts";
 import { getAuth } from "./auth.ts";
 import { type Db, getDb } from "./db.ts";
 import {
@@ -69,9 +70,20 @@ import {
   updateStay,
   updateTravelEstimate,
   upsertMyDetails,
+  votingClosedOptionsMessage,
 } from "./repo.ts";
 import { user as userTable } from "./schema.ts";
 import { requireUser, type SessionUser, signInPath } from "./session.ts";
+import {
+  addMessage,
+  castVote,
+  clearVote,
+  closeVoting,
+  pickWinner,
+  removeMessage,
+  reopenVoting,
+  type VoteResult,
+} from "./votes.ts";
 
 export type ActionResult =
   { ok: true; state: PublicState } | { ok: false; error: string };
@@ -260,7 +272,110 @@ export async function removeOptionAction(
   if (!access) return notFound;
   const denied = await checkChange(access, "option", id, optionMissing);
   if (denied) return denied;
-  await removeOption(access.db, access.trip.id, Number(id));
+  if (!(await removeOption(access.db, access.trip.id, Number(id)))) {
+    return { ok: false, error: votingClosedOptionsMessage };
+  }
+  return { ok: true, state: await stateFor(access) };
+}
+
+// ---- Votes and messages --------------------------------------------------
+
+// None of these takes a user id: a vote or post is always the caller's own.
+async function afterVote(
+  access: Access,
+  done: VoteResult,
+): Promise<ActionResult> {
+  if (!done.ok) return done;
+  return { ok: true, state: await stateFor(access) };
+}
+
+// Any member, the organizer included, has one vote. Voting for an option that
+// is not workable is allowed.
+export async function voteAction(
+  groupId: string,
+  optionId: number,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  const id = Number(optionId);
+  if (!Number.isInteger(id)) return { ok: false, error: optionMissing };
+  return afterVote(
+    access,
+    await castVote(access.db, access.trip.id, access.user.id, id),
+  );
+}
+
+export async function clearVoteAction(groupId: string): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  return afterVote(
+    access,
+    await clearVote(access.db, access.trip.id, access.user.id),
+  );
+}
+
+// Organizer only. The option with the most votes wins. A tie waits for the
+// organizer's pick.
+export async function closeVotingAction(
+  groupId: string,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  if (!access.isOrganizer) return organizerOnly;
+  return afterVote(access, await closeVoting(access.db, access.trip.id));
+}
+
+// Organizer only, and only from the options tied for most votes.
+export async function chooseWinnerAction(
+  groupId: string,
+  optionId: number,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  if (!access.isOrganizer) return organizerOnly;
+  return afterVote(
+    access,
+    await pickWinner(access.db, access.trip.id, Number(optionId)),
+  );
+}
+
+// Organizer only. Clears the winner and keeps the votes.
+export async function reopenVotingAction(
+  groupId: string,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  if (!access.isOrganizer) return organizerOnly;
+  return afterVote(access, await reopenVoting(access.db, access.trip.id));
+}
+
+// Any member can post. The app adds only the author's display name and a time.
+export async function postMessageAction(
+  groupId: string,
+  text: string,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  const parsed = parseMessage(text);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  return afterVote(
+    access,
+    await addMessage(access.db, access.trip.id, access.user.id, parsed.body),
+  );
+}
+
+// Authors delete their own. The organizer can delete any.
+export async function removeMessageAction(
+  groupId: string,
+  id: number,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  const removed = await removeMessage(access.db, access.trip.id, Number(id), {
+    userId: access.user.id,
+    isOrganizer: access.isOrganizer,
+  });
+  if (!removed) return { ok: false, error: "You cannot delete that message." };
   return { ok: true, state: await stateFor(access) };
 }
 
