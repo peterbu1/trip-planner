@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getDb } from "../../server/db.ts";
 import { listGroups } from "../../server/groups.ts";
 import { requireUser } from "../../server/session.ts";
@@ -17,6 +18,11 @@ export default async function SettingsPage() {
         <p className="mt-1 text-slate-600">Signed in as {user.email}.</p>
       </div>
       <DeleteAccount organized={organized} />
+      <p className="text-sm">
+        <Link href="/privacy" className="underline">
+          Privacy notice
+        </Link>
+      </p>
     </main>
   );
 }

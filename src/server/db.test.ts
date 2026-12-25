@@ -2,7 +2,38 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chooseKind, connect, connectInMemory, getDb } from "./db.ts";
+import {
+  chooseKind,
+  connect,
+  connectInMemory,
+  getDb,
+  postgresOptions,
+} from "./db.ts";
+
+describe("production database", () => {
+  it("refuses to fall back to PGlite without a DATABASE_URL", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DATABASE_URL", "");
+    await expect(getDb()).rejects.toThrow(/DATABASE_URL/);
+  });
+});
+
+describe("postgresOptions", () => {
+  it("turns off prepared statements for a pooled address", () => {
+    const pooled = postgresOptions(
+      "postgres://u:p@ep-x-pooler.eu.example.test/trips",
+    );
+    expect(pooled.prepare).toBe(false);
+    expect(pooled.max).toBe(5);
+  });
+
+  it("leaves a direct address on the defaults", () => {
+    const direct = postgresOptions("postgres://u:p@ep-x.eu.example.test/trips");
+    expect(direct.prepare).toBeUndefined();
+    expect(direct.max).toBeUndefined();
+    expect(postgresOptions("not a url").prepare).toBeUndefined();
+  });
+});
 
 afterEach(() => vi.unstubAllEnvs());
 

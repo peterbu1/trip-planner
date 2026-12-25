@@ -121,6 +121,13 @@ simulated friends.
   to the page (`memberGroupForInvite`); everyone else still presses "Join
   group", so nothing joins on page load.
 
+- Hosting: `docs/hosting.md` compares hosts and databases and has the owner's
+  setup checklist (Vercel Hobby, Neon free). Production secrets live only in
+  the host's settings. `productionProblems` (`src/server/auth-config.ts`)
+  fails requests until they are valid. Migrations take a Postgres advisory lock, so
+  two instances starting together are safe; `DATABASE_URL_UNPOOLED` is required when `DATABASE_URL` is pooled. `/privacy` is public; keep it in step with
+  `src/server/schema.ts`. Its contact comes from `CONTACT_EMAIL`.
+
 ## Rules
 
 - A friend's budget and private messages are never shown to the group or to
