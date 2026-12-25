@@ -121,6 +121,8 @@ test("a full group refuses new members with a message", async ({ browser }) => {
   await organizer.waitForLoadState("networkidle");
   await organizer.getByLabel(/Most members/).fill("1");
   await organizer.getByRole("button", { name: "Save limit" }).click();
+  // Wait for the save to show before reloading, which would cut it off.
+  await expect(organizer.getByText("Limit: 1 members.")).toBeVisible();
   await organizer.reload();
   await expect(organizer.getByText("Limit: 1 members.")).toBeVisible();
 
@@ -134,6 +136,7 @@ test("a full group refuses new members with a message", async ({ browser }) => {
   // Clearing the limit shows it is gone.
   await organizer.getByLabel(/Most members/).fill("");
   await organizer.getByRole("button", { name: "Save limit" }).click();
+  await expect(organizer.getByText(/^Limit:/)).toHaveCount(0);
   await organizer.reload();
   await expect(organizer.getByText(/^Limit:/)).toHaveCount(0);
   for (const p of [organizer, late]) await p.context().close();
