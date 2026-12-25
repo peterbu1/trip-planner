@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { loadGroupPage } from "../../../server/group-view.ts";
 import { Planner } from "../../planner.tsx";
@@ -16,35 +15,30 @@ export default async function GroupPage({
   if (!page) notFound();
   const { group, members, invites, state, mine } = page;
   return (
-    <main className="space-y-8">
-      <div>
-        <p className="text-sm">
-          <Link href="/" className="underline">
-            All groups
-          </Link>
-        </p>
-        <h1 className="text-3xl font-bold tracking-tight">{group.name}</h1>
-      </div>
-      <GroupAdmin
-        groupId={group.id}
-        isOrganizer={group.isOrganizer}
-        memberCap={group.memberCap}
-        members={members}
-        invites={invites.map((invite) => ({
-          id: invite.id,
-          expiresAt: invite.expiresAt.toISOString(),
-        }))}
-      />
+    <main>
       <Planner
         // Starts over with fresh data when the friends changed on the server,
         // for example after the organizer removes a member.
         key={state.friendNames.join("\n")}
         groupId={group.id}
+        groupName={group.name}
+        memberNames={members.map((member) => member.name)}
         isOrganizer={group.isOrganizer}
         defaultCity={group.defaultCity}
         mine={mine}
         initial={state}
-      />
+      >
+        <GroupAdmin
+          groupId={group.id}
+          isOrganizer={group.isOrganizer}
+          memberCap={group.memberCap}
+          members={members}
+          invites={invites.map((invite) => ({
+            id: invite.id,
+            expiresAt: invite.expiresAt.toISOString(),
+          }))}
+        />
+      </Planner>
     </main>
   );
 }

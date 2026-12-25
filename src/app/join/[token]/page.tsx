@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation";
 import { signInUrl } from "../../../next-path.ts";
 import { getDb } from "../../../server/db.ts";
-import { needsDisplayName } from "../../../server/groups.ts";
+import {
+  memberGroupForInvite,
+  needsDisplayName,
+} from "../../../server/groups.ts";
 import { getUser } from "../../../server/session.ts";
 import { JoinForm } from "./join-form.tsx";
 
@@ -16,7 +19,11 @@ export default async function JoinPage({
   const user = await getUser();
   // Signed out: sign in, then come back to this link.
   if (!user) redirect(signInUrl(`/join/${encodeURIComponent(token)}`));
-  const needsName = await needsDisplayName(await getDb(), user.id);
+  const db = await getDb();
+  // Already in the group: skip the join step.
+  const existing = await memberGroupForInvite(db, user.id, token);
+  if (existing) redirect(`/groups/${encodeURIComponent(existing)}`);
+  const needsName = await needsDisplayName(db, user.id);
   return (
     <main className="space-y-6">
       <div>
