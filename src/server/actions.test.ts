@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PublicState } from "../public-state.ts";
 import { type Connection, connectInMemory } from "./db.ts";
 import { getGroupForMember, listGroups } from "./groups.ts";
 import { ensureTrip, listFriends, listTrips } from "./repo.ts";
@@ -132,9 +133,20 @@ const dinner = {
   optional: true,
 };
 
+// The group's sample option, which every new trip starts with.
+async function optionIdOf(groupId: string): Promise<number> {
+  const option = (await loadState(groupId))?.options[0];
+  if (!option) throw new Error("No option.");
+  return option.id;
+}
+
+function costsOf(state: PublicState | undefined) {
+  return state?.options.flatMap((o) => o.costs) ?? [];
+}
+
 describe("cost items", () => {
   it("rejects every cost action when signed out", async () => {
-    await expect(addCostItemAction(groupA, dinner)).rejects.toBeInstanceOf(
+    await expect(addCostItemAction(groupA, 1, dinner)).rejects.toBeInstanceOf(
       Redirected,
     );
     await expect(editCostItemAction(groupA, 1, dinner)).rejects.toBeInstanceOf(
@@ -147,9 +159,13 @@ describe("cost items", () => {
 
   it("adds, edits and removes items on the group's trip", async () => {
     state.userId = "a";
-    const added = await addCostItemAction(groupA, dinner);
+    const added = await addCostItemAction(
+      groupA,
+      await optionIdOf(groupA),
+      dinner,
+    );
     expect(added.ok).toBe(true);
-    const item = (added.ok ? added.state.costItems : []).find(
+    const item = costsOf(added.ok ? added.state : undefined).find(
       (i) => i.name === "Dinner",
     );
     expect(item).toMatchObject({ amount: 300, optional: true });
@@ -160,13 +176,13 @@ describe("cost items", () => {
       amount: "450",
     });
     expect(
-      edited.ok && edited.state.costItems.find((i) => i.id === id),
+      costsOf(edited.ok ? edited.state : undefined).find((i) => i.id === id),
     ).toMatchObject({ amount: 450 });
 
     const removed = await removeCostItemAction(groupA, id);
-    expect(removed.ok && removed.state.costItems.some((i) => i.id === id)).toBe(
-      false,
-    );
+    expect(
+      costsOf(removed.ok ? removed.state : undefined).some((i) => i.id === id),
+    ).toBe(false);
   });
 
   it("lets any member manage cost items", async () => {
@@ -174,9 +190,13 @@ describe("cost items", () => {
     const token = await inviteFor(groupA);
     state.userId = "c";
     expect((await joinGroupAction(token)).ok).toBe(true);
-    const added = await addCostItemAction(groupA, dinner);
+    const added = await addCostItemAction(
+      groupA,
+      await optionIdOf(groupA),
+      dinner,
+    );
     expect(added.ok).toBe(true);
-    const id = (added.ok ? added.state.costItems : []).find(
+    const id = costsOf(added.ok ? added.state : undefined).find(
       (i) => i.name === "Dinner",
     )?.id as number;
     expect((await editCostItemAction(groupA, id, dinner)).ok).toBe(true);
@@ -185,22 +205,30 @@ describe("cost items", () => {
 
   it("reports invalid input and changes nothing", async () => {
     state.userId = "a";
-    const before = (await loadState(groupA))?.costItems;
-    const result = await addCostItemAction(groupA, { ...dinner, amount: "-3" });
+    const before = costsOf(await loadState(groupA));
+    const result = await addCostItemAction(groupA, await optionIdOf(groupA), {
+      ...dinner,
+      amount: "-3",
+    });
     expect(result.ok).toBe(false);
-    expect((await loadState(groupA))?.costItems).toEqual(before);
+    expect(costsOf(await loadState(groupA))).toEqual(before);
   });
 
   it("does not let a non-member add, edit or remove an item", async () => {
     state.userId = "a";
-    const added = await addCostItemAction(groupA, dinner);
-    const id = (added.ok ? added.state.costItems : []).find(
+    const added = await addCostItemAction(
+      groupA,
+      await optionIdOf(groupA),
+      dinner,
+    );
+    const id = costsOf(added.ok ? added.state : undefined).find(
       (i) => i.name === "Dinner",
     )?.id as number;
 
+    const optionId = await optionIdOf(groupA);
     state.userId = "b";
     for (const result of [
-      await addCostItemAction(groupA, dinner),
+      await addCostItemAction(groupA, optionId, dinner),
       await editCostItemAction(groupA, id, { ...dinner, amount: "1" }),
       await removeCostItemAction(groupA, id),
     ]) {
@@ -212,14 +240,18 @@ describe("cost items", () => {
 
     state.userId = "a";
     expect(
-      (await loadState(groupA))?.costItems.find((i) => i.id === id),
+      costsOf(await loadState(groupA)).find((i) => i.id === id),
     ).toMatchObject({ amount: 300 });
   });
 
   it("does not let a friend opt into another group's item", async () => {
     state.userId = "a";
-    const added = await addCostItemAction(groupA, dinner);
-    const id = (added.ok ? added.state.costItems : []).find(
+    const added = await addCostItemAction(
+      groupA,
+      await optionIdOf(groupA),
+      dinner,
+    );
+    const id = costsOf(added.ok ? added.state : undefined).find(
       (i) => i.name === "Dinner",
     )?.id as number;
 
@@ -233,8 +265,12 @@ describe("cost items", () => {
 
   it("stores opt-ins privately and never returns them or totals", async () => {
     state.userId = "a";
-    const added = await addCostItemAction(groupA, dinner);
-    const id = (added.ok ? added.state.costItems : []).find(
+    const added = await addCostItemAction(
+      groupA,
+      await optionIdOf(groupA),
+      dinner,
+    );
+    const id = costsOf(added.ok ? added.state : undefined).find(
       (i) => i.name === "Dinner",
     )?.id as number;
     const result = await saveMyDetailsAction(groupA, {

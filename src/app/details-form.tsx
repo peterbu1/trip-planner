@@ -4,7 +4,7 @@ import { type FormEvent, useState } from "react";
 import { fixedInterests, type MyDetails } from "../friend-input.ts";
 import type { PublicState } from "../public-state.ts";
 import { saveMyDetailsAction } from "../server/actions.ts";
-import type { CostItem, DateRange } from "../types.ts";
+import type { DateRange } from "../types.ts";
 import { buttonClass, focus, inputClass, primaryClass } from "./ui.ts";
 
 const chip =
@@ -74,7 +74,7 @@ export function DetailsForm({
   state: PublicState;
   mine: MyDetails | undefined;
   defaultCity: string;
-  optionalItems: CostItem[];
+  optionalItems: { id: number; name: string; option: string }[];
   onSaved: (state: PublicState) => void;
 }) {
   const known = (list: string[]) =>
@@ -152,16 +152,17 @@ export function DetailsForm({
       </p>
       <fieldset className="space-y-2">
         <legend className="font-medium">Dates I am free</legend>
-        {state.stayDates.length > 0 && (
+        {state.options.length > 0 && (
           <p className="text-sm text-slate-700">
-            Stays are on:{" "}
-            {state.stayDates
-              .filter(
-                (s, i, all) => all.findIndex((o) => o.date === s.date) === i,
+            Options are on:{" "}
+            {state.options
+              .map((o) =>
+                o.startDate === null || o.endDate === null
+                  ? `${o.destination} (dates not set)`
+                  : `${o.destination} (${o.startDate} to ${o.endDate})`,
               )
-              .map((s) => `${s.weekend} (${s.date})`)
               .join(", ")}
-            . A stay works for you only if a range covers its date.
+            . An option works for you only if one range covers all of its dates.
           </p>
         )}
         {ranges.map((range, i) => (
@@ -284,10 +285,15 @@ export function DetailsForm({
                       toggle(optIns, String(item.id), e.target.checked),
                     )
                   }
-                  aria-label={`Opt in: ${item.name}`}
+                  aria-label={
+                    state.options.length > 1
+                      ? `Opt in: ${item.name} (${item.option})`
+                      : `Opt in: ${item.name}`
+                  }
                   className={`size-5 accent-teal-700 ${focus}`}
                 />{" "}
                 {item.name}
+                {state.options.length > 1 && ` (${item.option})`}
               </label>
             ))}
           </div>

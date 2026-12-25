@@ -1,27 +1,54 @@
 import "server-only";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { cityKey } from "../cost.ts";
 import type { NewCostItem } from "../cost-input.ts";
 import { type Details, type MyDetails, stayOptions } from "../friend-input.ts";
-import type { PublicState } from "../public-state.ts";
+import {
+  maxOptions,
+  maxStaysPerOption,
+  type NewOption,
+  type NewStay,
+  type NewTravel,
+  safeLink,
+} from "../option-input.ts";
+import type {
+  PublicCost,
+  PublicOption,
+  PublicState,
+  PublicStay,
+  PublicTravel,
+} from "../public-state.ts";
 import {
   costItems as sampleCostItems,
   friends as sampleFriends,
+  sampleOption,
   stays as sampleStays,
 } from "../sample.ts";
 import { bestPlans, describeBlockers, explainNoPlan } from "../solver.ts";
-import type { CostItem, DateRange, Friend, Stay } from "../types.ts";
+import type {
+  CostItem,
+  DateRange,
+  Friend,
+  Stay,
+  TravelEstimate,
+  Unconfirmed,
+} from "../types.ts";
 import type { Db } from "./db.ts";
 import {
   costItems,
   friendCostOptIns,
   friends,
+  groups,
   stays,
+  travelEstimates,
+  tripOptions,
   trips,
   user,
 } from "./schema.ts";
 
 export interface Trip {
   id: number;
+  groupId: string;
   name: string;
   destination: string;
   styles: string[];
@@ -35,13 +62,14 @@ export interface NewTrip {
 
 export const defaultTrip: NewTrip = {
   name: "Weekend away",
-  destination: "Lake country",
+  destination: sampleOption.destination,
   styles: [],
 };
 
 function toTrip(row: typeof trips.$inferSelect): Trip {
   return {
     id: row.id,
+    groupId: row.groupId,
     name: row.name,
     destination: row.destination,
     styles: row.styles,
@@ -70,30 +98,412 @@ export async function listTrips(db: Db, groupId: string): Promise<Trip[]> {
   return rows.map(toTrip);
 }
 
-export async function addStays(
-  db: Db,
-  tripId: number,
-  list: readonly Stay[],
-): Promise<void> {
-  if (list.length === 0) return;
-  await db.insert(stays).values(list.map((stay) => ({ ...stay, tripId })));
+// ---- Options -------------------------------------------------------------
+
+export interface TripOption {
+  id: number;
+  destination: string;
+  // Null only for an option migrated from a trip whose dates could not be
+  // derived. It can still be edited.
+  startDate: string | null;
+  endDate: string | null;
+  styles: string[];
+  // Null for the sample and for options migrated from a trip.
+  createdBy: string | null;
+  // The suggester's display name, or null when they are gone.
+  suggestedBy: string | null;
 }
 
+export interface OptionValues {
+  destination: string;
+  startDate: string | null;
+  endDate: string | null;
+  styles: string[];
+}
+
+async function optionRows(
+  db: Db,
+  tripId: number,
+  optionId?: number,
+): Promise<TripOption[]> {
+  const rows = await db
+    .select({
+      id: tripOptions.id,
+      destination: tripOptions.destination,
+      startDate: tripOptions.startDate,
+      endDate: tripOptions.endDate,
+      styles: tripOptions.styles,
+      createdBy: tripOptions.createdBy,
+      suggestedBy: user.name,
+    })
+    .from(tripOptions)
+    .leftJoin(user, eq(user.id, tripOptions.createdBy))
+    .where(
+      and(
+        eq(tripOptions.tripId, tripId),
+        optionId === undefined ? undefined : eq(tripOptions.id, optionId),
+      ),
+    )
+    .orderBy(asc(tripOptions.id));
+  return rows;
+}
+
+export function listOptions(db: Db, tripId: number): Promise<TripOption[]> {
+  return optionRows(db, tripId);
+}
+
+// Adds an option without checking the limit: for the sample and for tests.
+export async function createOption(
+  db: Db,
+  tripId: number,
+  option: OptionValues,
+  createdBy: string | null = null,
+): Promise<TripOption> {
+  const [row] = await db
+    .insert(tripOptions)
+    .values({ ...option, tripId, createdBy })
+    .returning({ id: tripOptions.id });
+  const [created] = await optionRows(db, tripId, row?.id);
+  if (!created) throw new Error("Could not read back the option.");
+  return created;
+}
+
+export type Added<T> = { ok: true; value: T } | { ok: false; error: string };
+
+export const optionLimitMessage = `A group can compare at most ${maxOptions} options.`;
+export const stayLimitMessage = `An option can hold at most ${maxStaysPerOption} stays.`;
+export const duplicateTravelMessage =
+  "That city already has a travel estimate. Edit it instead.";
+
+// Adds the caller's option, unless the trip already has the most allowed.
+export async function addOption(
+  db: Db,
+  tripId: number,
+  userId: string,
+  option: NewOption,
+): Promise<Added<TripOption>> {
+  return db.transaction(async (tx) => {
+    // Makes two adds at the same moment wait, so the limit holds.
+    await tx.execute(sql`select pg_advisory_xact_lock(${tripId})`);
+    const count = (await optionRows(tx, tripId)).length;
+    if (count >= maxOptions) return { ok: false, error: optionLimitMessage };
+    return { ok: true, value: await createOption(tx, tripId, option, userId) };
+  });
+}
+
+// Every change below looks the row up by its trip too, so one trip's call can
+// never touch another trip's rows. They return false when nothing matched.
+export async function updateOption(
+  db: Db,
+  tripId: number,
+  id: number,
+  option: NewOption,
+): Promise<boolean> {
+  const rows = await db
+    .update(tripOptions)
+    .set(option)
+    .where(and(eq(tripOptions.id, id), eq(tripOptions.tripId, tripId)))
+    .returning({ id: tripOptions.id });
+  return rows.length > 0;
+}
+
+// Deletes the option and, by cascade, its stays, costs and travel estimates.
+export async function removeOption(
+  db: Db,
+  tripId: number,
+  id: number,
+): Promise<boolean> {
+  const rows = await db
+    .delete(tripOptions)
+    .where(and(eq(tripOptions.id, id), eq(tripOptions.tripId, tripId)))
+    .returning({ id: tripOptions.id });
+  return rows.length > 0;
+}
+
+export type Owned = "option" | "stay" | "cost" | "travel";
+
+// Who added a row on this trip. Undefined when the row is not on this trip.
+// The caller decides whether the signed-in user may change it.
+export async function findOwner(
+  db: Db,
+  tripId: number,
+  kind: Owned,
+  id: number,
+): Promise<{ createdBy: string | null } | undefined> {
+  if (!Number.isInteger(id)) return undefined;
+  const mine = db
+    .select({ id: tripOptions.id })
+    .from(tripOptions)
+    .where(eq(tripOptions.tripId, tripId));
+  const pick = async () => {
+    switch (kind) {
+      case "option":
+        return db
+          .select({ createdBy: tripOptions.createdBy })
+          .from(tripOptions)
+          .where(and(eq(tripOptions.id, id), eq(tripOptions.tripId, tripId)));
+      case "stay":
+        return db
+          .select({ createdBy: stays.createdBy })
+          .from(stays)
+          .where(and(eq(stays.id, id), inArray(stays.optionId, mine)));
+      case "cost":
+        return db
+          .select({ createdBy: costItems.createdBy })
+          .from(costItems)
+          .where(and(eq(costItems.id, id), inArray(costItems.optionId, mine)));
+      case "travel":
+        return db
+          .select({ createdBy: travelEstimates.createdBy })
+          .from(travelEstimates)
+          .where(
+            and(
+              eq(travelEstimates.id, id),
+              inArray(travelEstimates.optionId, mine),
+            ),
+          );
+    }
+  };
+  const [row] = await pick();
+  return row;
+}
+
+// ---- Stays ---------------------------------------------------------------
+
+function toStay(row: typeof stays.$inferSelect): Stay {
+  const unconfirmed: Unconfirmed[] = [];
+  if (row.beds === null) unconfirmed.push("beds");
+  if (row.amenities === null) unconfirmed.push("amenities");
+  const estimate = row.kind === "estimate";
+  return {
+    name: row.name,
+    weekend: row.weekend,
+    ...(row.date === null ? {} : { date: row.date }),
+    totalPrice: row.totalPrice,
+    beds: row.beds ?? 0,
+    amenities: row.amenities ?? [],
+    ...(estimate
+      ? { estimate: true as const, priceLow: row.priceLow ?? row.totalPrice }
+      : {}),
+    ...(row.link === null ? {} : { link: row.link }),
+    ...(unconfirmed.length > 0 ? { unconfirmed } : {}),
+  };
+}
+
+// Adds stays to an option, as real listings. For the sample and for tests;
+// typed-in stays go through addStay, which checks the limit.
+export async function addStays(
+  db: Db,
+  optionId: number,
+  list: readonly Stay[],
+  createdBy: string | null = null,
+): Promise<void> {
+  if (list.length === 0) return;
+  await db.insert(stays).values(
+    list.map((stay) => ({
+      optionId,
+      createdBy,
+      name: stay.name,
+      weekend: stay.weekend,
+      date: stay.date ?? null,
+      kind: stay.estimate ? ("estimate" as const) : ("listing" as const),
+      priceLow: stay.priceLow ?? null,
+      totalPrice: stay.totalPrice,
+      link: stay.link ?? null,
+      beds: stay.unconfirmed?.includes("beds") ? null : stay.beds,
+      amenities: stay.unconfirmed?.includes("amenities")
+        ? null
+        : stay.amenities,
+    })),
+  );
+}
+
+// Every stay on the trip, across its options.
 export async function listStays(db: Db, tripId: number): Promise<Stay[]> {
   const rows = await db
-    .select()
+    .select({ stay: stays })
     .from(stays)
-    .where(eq(stays.tripId, tripId))
-    .orderBy(asc(stays.id));
-  return rows.map(({ name, weekend, date, totalPrice, beds, amenities }) => ({
-    name,
-    weekend,
-    ...(date === null ? {} : { date }),
-    totalPrice,
-    beds,
-    amenities,
+    .innerJoin(tripOptions, eq(tripOptions.id, stays.optionId))
+    .where(eq(tripOptions.tripId, tripId))
+    .orderBy(asc(tripOptions.id), asc(stays.id));
+  return rows.map((r) => toStay(r.stay));
+}
+
+function stayValues(stay: NewStay) {
+  return {
+    name: stay.name,
+    kind: stay.kind,
+    priceLow: stay.priceLow,
+    totalPrice: stay.priceHigh,
+    link: stay.link,
+    beds: stay.beds,
+    amenities: stay.amenities,
+  };
+}
+
+// Adds a typed-in stay to one of the trip's options.
+export async function addStay(
+  db: Db,
+  tripId: number,
+  optionId: number,
+  userId: string,
+  stay: NewStay,
+): Promise<Added<null> | undefined> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${tripId})`);
+    const [option] = await optionRows(tx, tripId, optionId);
+    if (!option) return undefined;
+    const have = await tx
+      .select({ id: stays.id })
+      .from(stays)
+      .where(eq(stays.optionId, optionId));
+    if (have.length >= maxStaysPerOption) {
+      return { ok: false as const, error: stayLimitMessage };
+    }
+    await tx
+      .insert(stays)
+      .values({ ...stayValues(stay), optionId, createdBy: userId });
+    return { ok: true as const, value: null };
+  });
+}
+
+async function stayIdsOnTrip(db: Db, tripId: number, id: number) {
+  const rows = await db
+    .select({ id: stays.id, kind: stays.kind })
+    .from(stays)
+    .innerJoin(tripOptions, eq(tripOptions.id, stays.optionId))
+    .where(and(eq(stays.id, id), eq(tripOptions.tripId, tripId)));
+  return rows[0];
+}
+
+export async function updateStay(
+  db: Db,
+  tripId: number,
+  id: number,
+  stay: NewStay,
+): Promise<boolean> {
+  if (!(await stayIdsOnTrip(db, tripId, id))) return false;
+  await db.update(stays).set(stayValues(stay)).where(eq(stays.id, id));
+  return true;
+}
+
+// Turns an estimate into the real listing: the same row, so its id stays. The
+// person who adds the listing becomes the one who added the stay. Returns false
+// when the stay is not on this trip or is already a listing.
+export async function attachListing(
+  db: Db,
+  tripId: number,
+  id: number,
+  userId: string,
+  listing: NewStay,
+): Promise<boolean> {
+  const found = await stayIdsOnTrip(db, tripId, id);
+  if (found?.kind !== "estimate") return false;
+  await db
+    .update(stays)
+    .set({ ...stayValues(listing), createdBy: userId })
+    .where(eq(stays.id, id));
+  return true;
+}
+
+export async function removeStay(
+  db: Db,
+  tripId: number,
+  id: number,
+): Promise<boolean> {
+  if (!(await stayIdsOnTrip(db, tripId, id))) return false;
+  await db.delete(stays).where(eq(stays.id, id));
+  return true;
+}
+
+// ---- Travel estimates ----------------------------------------------------
+
+interface TravelRow extends TravelEstimate {
+  id: number;
+  optionId: number;
+  createdBy: string | null;
+}
+
+async function listTravel(db: Db, tripId: number): Promise<TravelRow[]> {
+  const rows = await db
+    .select({ row: travelEstimates })
+    .from(travelEstimates)
+    .innerJoin(tripOptions, eq(tripOptions.id, travelEstimates.optionId))
+    .where(eq(tripOptions.tripId, tripId))
+    .orderBy(asc(travelEstimates.id));
+  return rows.map(({ row }) => ({
+    id: row.id,
+    optionId: row.optionId,
+    createdBy: row.createdBy,
+    city: row.city,
+    mode: row.mode,
+    low: row.low,
+    high: row.high,
   }));
 }
+
+function isDuplicate(error: unknown): boolean {
+  const text = String((error as { message?: unknown })?.message ?? error);
+  const cause = String((error as { cause?: unknown })?.cause ?? "");
+  return /unique|duplicate/i.test(`${text} ${cause}`);
+}
+
+export async function addTravelEstimate(
+  db: Db,
+  tripId: number,
+  optionId: number,
+  userId: string,
+  travel: NewTravel,
+): Promise<Added<null> | undefined> {
+  const [option] = await optionRows(db, tripId, optionId);
+  if (!option) return undefined;
+  try {
+    await db.insert(travelEstimates).values({
+      ...travel,
+      optionId,
+      cityKey: cityKey(travel.city),
+      createdBy: userId,
+    });
+  } catch (error) {
+    if (isDuplicate(error)) {
+      return { ok: false, error: duplicateTravelMessage };
+    }
+    throw error;
+  }
+  return { ok: true, value: null };
+}
+
+// "missing" means the estimate is not on this trip.
+export async function updateTravelEstimate(
+  db: Db,
+  tripId: number,
+  id: number,
+  travel: NewTravel,
+): Promise<"ok" | "missing" | "duplicate"> {
+  if (!(await findOwner(db, tripId, "travel", id))) return "missing";
+  try {
+    await db
+      .update(travelEstimates)
+      .set({ ...travel, cityKey: cityKey(travel.city) })
+      .where(eq(travelEstimates.id, id));
+  } catch (error) {
+    if (isDuplicate(error)) return "duplicate";
+    throw error;
+  }
+  return "ok";
+}
+
+export async function removeTravelEstimate(
+  db: Db,
+  tripId: number,
+  id: number,
+): Promise<boolean> {
+  if (!(await findOwner(db, tripId, "travel", id))) return false;
+  await db.delete(travelEstimates).where(eq(travelEstimates.id, id));
+  return true;
+}
+
+// ---- Friends -------------------------------------------------------------
 
 function encodeRanges(ranges: readonly DateRange[]): string[] {
   return ranges.map((r) => `${r.start}/${r.end}`);
@@ -106,18 +516,30 @@ function decodeRanges(encoded: readonly string[]): DateRange[] {
   });
 }
 
-// An entry that names weekends instead of ranges gets a one-day range on the
-// date of each stay with that weekend name.
-function rangesFor(friend: Friend, tripStays: readonly Stay[]): DateRange[] {
+// An entry that names weekends instead of ranges gets the dates of each option
+// that has a stay with one of those weekend names.
+async function rangesFor(
+  db: Db,
+  tripId: number,
+  friend: Friend,
+): Promise<DateRange[]> {
   if (friend.dateRanges) return friend.dateRanges;
-  const dates = new Set(
-    tripStays.flatMap((stay) =>
-      stay.date !== undefined && friend.availableWeekends.includes(stay.weekend)
-        ? [stay.date]
-        : [],
-    ),
-  );
-  return [...dates].sort().map((d) => ({ start: d, end: d }));
+  const rows = await db
+    .select({
+      start: tripOptions.startDate,
+      end: tripOptions.endDate,
+      weekend: stays.weekend,
+    })
+    .from(stays)
+    .innerJoin(tripOptions, eq(tripOptions.id, stays.optionId))
+    .where(eq(tripOptions.tripId, tripId));
+  const seen = new Map<string, DateRange>();
+  for (const { start, end, weekend } of rows) {
+    if (start === null || end === null) continue;
+    if (!friend.availableWeekends.includes(weekend)) continue;
+    seen.set(`${start}/${end}`, { start, end });
+  }
+  return [...seen.values()].sort((a, b) => a.start.localeCompare(b.start));
 }
 
 // Replaces the friend's opt-ins. Ids that name an item outside this trip's
@@ -136,9 +558,10 @@ async function saveOptIns(
   const valid = await tx
     .select({ id: costItems.id })
     .from(costItems)
+    .innerJoin(tripOptions, eq(tripOptions.id, costItems.optionId))
     .where(
       and(
-        eq(costItems.tripId, tripId),
+        eq(tripOptions.tripId, tripId),
         eq(costItems.optional, true),
         inArray(costItems.id, [...optIns]),
       ),
@@ -158,7 +581,7 @@ export async function addFriend(
   addedBy?: string,
 ): Promise<void> {
   const { optIns = [], dateRanges: _ranges, startingCity, ...rest } = friend;
-  const ranges = rangesFor(friend, await listStays(db, tripId));
+  const ranges = await rangesFor(db, tripId, friend);
   await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(friends)
@@ -322,12 +745,15 @@ export async function removeUnlinkedFriend(
   return rows.length > 0;
 }
 
+// ---- Cost items ----------------------------------------------------------
+
 export async function addCostItem(
   db: Db,
-  tripId: number,
+  optionId: number,
   item: NewCostItem,
+  createdBy: string | null = null,
 ): Promise<void> {
-  await db.insert(costItems).values({ ...item, tripId });
+  await db.insert(costItems).values({ ...item, optionId, createdBy });
 }
 
 // Both look the item up by its trip too, so one trip's call can never touch
@@ -338,12 +764,9 @@ export async function updateCostItem(
   id: number,
   item: NewCostItem,
 ): Promise<boolean> {
-  const rows = await db
-    .update(costItems)
-    .set(item)
-    .where(and(eq(costItems.id, id), eq(costItems.tripId, tripId)))
-    .returning({ id: costItems.id });
-  return rows.length > 0;
+  if (!(await findOwner(db, tripId, "cost", id))) return false;
+  await db.update(costItems).set(item).where(eq(costItems.id, id));
+  return true;
 }
 
 export async function removeCostItem(
@@ -351,34 +774,48 @@ export async function removeCostItem(
   tripId: number,
   id: number,
 ): Promise<boolean> {
-  const rows = await db
-    .delete(costItems)
-    .where(and(eq(costItems.id, id), eq(costItems.tripId, tripId)))
-    .returning({ id: costItems.id });
-  return rows.length > 0;
+  if (!(await findOwner(db, tripId, "cost", id))) return false;
+  await db.delete(costItems).where(eq(costItems.id, id));
+  return true;
 }
 
+interface CostRow extends CostItem {
+  optionId: number;
+  createdBy: string | null;
+}
+
+async function listCostRows(db: Db, tripId: number): Promise<CostRow[]> {
+  const rows = await db
+    .select({ item: costItems })
+    .from(costItems)
+    .innerJoin(tripOptions, eq(tripOptions.id, costItems.optionId))
+    .where(eq(tripOptions.tripId, tripId))
+    .orderBy(asc(costItems.id));
+  return rows.map(({ item }) => ({
+    id: item.id,
+    name: item.name,
+    category: item.category,
+    amount: item.amount,
+    perPerson: item.perPerson,
+    optional: item.optional,
+    optionId: item.optionId,
+    createdBy: item.createdBy,
+  }));
+}
+
+// Every cost item on the trip, across its options.
 export async function listCostItems(
   db: Db,
   tripId: number,
 ): Promise<CostItem[]> {
-  const rows = await db
-    .select()
-    .from(costItems)
-    .where(eq(costItems.tripId, tripId))
-    .orderBy(asc(costItems.id));
-  return rows.map(({ id, name, category, amount, perPerson, optional }) => ({
-    id,
-    name,
-    category,
-    amount,
-    perPerson,
-    optional,
-  }));
+  const rows = await listCostRows(db, tripId);
+  return rows.map(({ optionId: _o, createdBy: _c, ...item }): CostItem => item);
 }
 
-// The one trip each group has. Created, with the sample stays, on first use.
-// Callers check membership first.
+// ---- Trip setup ----------------------------------------------------------
+
+// The one trip each group has. Created on first use, with the sample stays and
+// costs as its one option. Callers check membership first.
 export async function ensureTrip(db: Db, groupId: string): Promise<Trip> {
   return db.transaction(async (tx) => {
     // Makes a second first request for this group wait, so only one trip is
@@ -387,9 +824,10 @@ export async function ensureTrip(db: Db, groupId: string): Promise<Trip> {
     const [existing] = await listTrips(tx, groupId);
     if (existing) return existing;
     const trip = await createTrip(tx, groupId, defaultTrip);
-    await addStays(tx, trip.id, sampleStays);
+    const option = await createOption(tx, trip.id, sampleOption);
+    await addStays(tx, option.id, sampleStays);
     for (const { id: _id, ...item } of sampleCostItems) {
-      await addCostItem(tx, trip.id, item);
+      await addCostItem(tx, option.id, item);
     }
     return trip;
   });
@@ -417,41 +855,155 @@ export async function loadSampleGroup(db: Db, tripId: number): Promise<void> {
   });
 }
 
-// Solves with the stored private limits. The result holds only public data.
-export async function publicState(db: Db, trip: Trip): Promise<PublicState> {
-  const [group, options, items, unlinked] = await Promise.all([
-    listFriends(db, trip.id),
-    listStays(db, trip.id),
-    listCostItems(db, trip.id),
-    listUnlinked(db, trip.id),
-  ]);
-  const plans = bestPlans(options, group, 3, items);
-  const blockers =
-    plans.length === 0
-      ? describeBlockers(explainNoPlan(options, group, items))
-      : [];
-  const { weekends, amenities } = stayOptions(options);
+// ---- Public state --------------------------------------------------------
+
+// Who is looking. Nobody can change anything without one.
+export interface Viewer {
+  userId: string;
+  isOrganizer: boolean;
+}
+
+const canChange = (viewer: Viewer | undefined, createdBy: string | null) =>
+  viewer !== undefined &&
+  (viewer.isOrganizer || (createdBy !== null && createdBy === viewer.userId));
+
+export const noTravelLabel = "Travel not included";
+export const travelLabel = "Travel estimates included";
+
+function publicStay(
+  row: typeof stays.$inferSelect,
+  viewer: Viewer | undefined,
+): PublicStay {
+  const estimate = row.kind === "estimate";
+  return {
+    id: row.id,
+    name: row.name,
+    estimate,
+    priceLow: estimate ? (row.priceLow ?? row.totalPrice) : null,
+    priceHigh: row.totalPrice,
+    // A link is only shown if it is a plain http or https link.
+    link: safeLink(row.link) ?? null,
+    beds: row.beds,
+    amenities: row.amenities,
+    canEdit: canChange(viewer, row.createdBy),
+  };
+}
+
+// Solves each option with the stored private limits. The result holds only
+// public data: no budget, no must-have owner, no one's total, no city of a
+// friend.
+export async function publicState(
+  db: Db,
+  trip: Trip,
+  viewer?: Viewer,
+): Promise<PublicState> {
+  const [group, options, stayRows, costRows, travelRows, unlinked, city] =
+    await Promise.all([
+      listFriends(db, trip.id),
+      listOptions(db, trip.id),
+      db
+        .select({ stay: stays })
+        .from(stays)
+        .innerJoin(tripOptions, eq(tripOptions.id, stays.optionId))
+        .where(eq(tripOptions.tripId, trip.id))
+        .orderBy(asc(stays.id)),
+      listCostRows(db, trip.id),
+      listTravel(db, trip.id),
+      listUnlinked(db, trip.id),
+      db
+        .select({ defaultCity: groups.defaultCity })
+        .from(groups)
+        .where(eq(groups.id, trip.groupId)),
+    ]);
+  const defaultCity = city[0]?.defaultCity ?? "";
+
+  const publicOptions: PublicOption[] = options.map((option) => {
+    const rows = stayRows
+      .map((r) => r.stay)
+      .filter((s) => s.optionId === option.id);
+    const costs = costRows.filter((c) => c.optionId === option.id);
+    const travel = travelRows.filter((t) => t.optionId === option.id);
+    const dates =
+      option.startDate !== null && option.endDate !== null
+        ? { start: option.startDate, end: option.endDate }
+        : undefined;
+    // Stays in an option have no date of their own: they take the option's.
+    const solverStays = rows.map((row): Stay => {
+      const { date: _date, ...stay } = toStay(row);
+      return dates ? { ...stay, dates } : stay;
+    });
+    const items = costs.map(
+      ({ optionId: _o, createdBy: _c, ...item }): CostItem => item,
+    );
+    const estimates = travel.map(
+      ({ id: _i, optionId: _o, createdBy: _c, ...t }): TravelEstimate => t,
+    );
+    const context = { estimates, defaultCity };
+    const plans = bestPlans(solverStays, group, 3, items, context);
+    const blockers =
+      plans.length === 0
+        ? [
+            ...(dates ? [] : ["This option has no dates yet."]),
+            ...describeBlockers(
+              explainNoPlan(solverStays, group, items, context),
+            ),
+          ]
+        : [];
+    const hasDefaultCity = estimates.some(
+      (e) => cityKey(e.city) === cityKey(defaultCity),
+    );
+    return {
+      id: option.id,
+      destination: option.destination,
+      startDate: option.startDate,
+      endDate: option.endDate,
+      styles: option.styles,
+      suggestedBy: option.suggestedBy ?? "A former member",
+      canEdit: canChange(viewer, option.createdBy),
+      stays: rows.map((row) => publicStay(row, viewer)),
+      costs: costs.map(
+        (c): PublicCost => ({
+          id: c.id,
+          name: c.name,
+          category: c.category,
+          amount: c.amount,
+          perPerson: c.perPerson,
+          optional: c.optional,
+          canEdit: canChange(viewer, c.createdBy),
+        }),
+      ),
+      // Listed per city as typed. Never says which one a friend uses.
+      travel: travel.map(
+        (t): PublicTravel => ({
+          id: t.id,
+          city: t.city,
+          mode: t.mode,
+          low: t.low,
+          high: t.high,
+          canEdit: canChange(viewer, t.createdBy),
+        }),
+      ),
+      travelNote: hasDefaultCity ? travelLabel : noTravelLabel,
+      plans,
+      blockers,
+    };
+  });
+
+  const allStays = stayRows.map((r) => toStay(r.stay));
+  const { amenities } = stayOptions(allStays);
   return {
     tripName: trip.name,
-    destination: trip.destination,
     friendNames: group.map((friend) => friend.name),
-    weekends,
-    stayDates: options.flatMap((stay) =>
-      stay.date === undefined
-        ? []
-        : [{ weekend: stay.weekend, date: stay.date }],
-    ),
+    options: publicOptions,
     amenities,
     unlinked,
-    costItems: items,
-    plans,
-    blockers,
   };
 }
 
 // Deletes the user and, by cascade, their sessions, linked accounts, memberships,
 // friend entries, and the groups they organize with those groups' trips and
-// everything under them. Other users' data is untouched.
+// everything under them. Other users' data is untouched. Options, stays and
+// costs they added to someone else's group stay, with no one as their author.
 export async function deleteUser(db: Db, userId: string): Promise<void> {
   await db.delete(user).where(eq(user.id, userId));
 }

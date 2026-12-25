@@ -53,14 +53,40 @@ simulated friends.
   interests, ruled-out places, starting city). No action takes a member or
   entry id, so a call only reaches the caller's own entry; the name is the
   member's display name. `src/friend-input.ts` checks the input (limits live
-  there). Only the budget and date ranges affect plans: a stay works for a
-  friend only if a range covers `stay.date`. Interests, ruled-out places and
-  starting city are only stored. The group sees only whether a member has
+  there). Only the budget, date ranges and starting city affect plans: a stay
+  in an option works for a friend only if one range covers the option's whole
+  dates, and the starting city picks the travel estimate that counts against
+  their budget. Interests and ruled-out places are only stored. The group
+  sees only whether a member has
   filled in (a budget and one range), plus the group's default city, which
   only the organizer sets. Entries with no member (the sample group, old
   entries, extras kept by the migration) stay in plans; the organizer can
   delete them and nobody can edit them. "Load sample group" and "Clear group"
   touch only those.
+- Options: a trip holds up to 10 destination options (`trip_options`), each
+  with a start and end date, styles, up to 20 stays, cost items and travel
+  estimates, and each solved on its own (`PublicState.options`). Any member
+  adds options, stays, costs and travel estimates. Whoever added a row, or
+  the organizer, can edit or remove it (`checkChange` in
+  `src/server/actions.ts`, backed by `findOwner`); rows with no author (the
+  sample, migrated data) are the organizer's. Every lookup is scoped by the
+  group's trip. Deleting an option deletes everything under it, after the
+  page asks. `src/option-input.ts` checks typed-in options, stays, links and
+  travel (limits live there). A stay is an estimate (a price range;
+  `totalPrice` is the high end, `priceLow` the low) or a listing (link, name,
+  price, beds, amenities); adding the listing to an estimate updates the same
+  row. Budgets are checked at the high end. Estimate beds and amenities are
+  optional: unknown ones are "unconfirmed" and never fail a plan. Stays take
+  the option's dates (`Stay.dates`), never a date of their own; an option
+  with no dates (migrated data) can be edited but no plan works until dates
+  are set. Travel: one estimate per city (names compared ignoring case and
+  spaces) counts at its high end against each friend's budget, using their
+  starting city, else the group's default city, else none. It never shows in
+  the group price or a per-friend total; the page only says "Travel not
+  included" or "Travel estimates included" from the default city. Links must
+  be http or https, shown with `rel="noopener noreferrer"`, and never fetched
+  (`no-fetch.test.ts`). The CLI, `simulate` and the Claude agent still work
+  on one option's stays at a time.
 - Groups: a group owns one trip, and a user can be in many groups.
   `src/server/groups.ts` holds groups, members, invite links (only a token
   hash is stored), the member cap and removal. Each function takes the user id

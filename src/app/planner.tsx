@@ -1,39 +1,18 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { costCategories } from "../cost.ts";
 import type { MyDetails } from "../friend-input.ts";
 import type { PublicState } from "../public-state.ts";
 import {
   type ActionResult,
-  addCostItemAction,
   clearGroupAction,
-  editCostItemAction,
   loadSampleGroupAction,
-  removeCostItemAction,
   removeUnlinkedEntryAction,
   setDefaultCityAction,
 } from "../server/actions.ts";
-import type { CostItem } from "../types.ts";
 import { DetailsForm } from "./details-form.tsx";
+import { OptionsSection } from "./options.tsx";
 import { buttonClass, inputClass, secondaryClass } from "./ui.ts";
-
-const focus =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700";
-
-const emptyCost = {
-  name: "",
-  category: "food",
-  amount: "",
-  perPerson: false,
-  optional: false,
-};
-
-function describeItem(item: CostItem): string {
-  const who = item.perPerson ? "each person pays" : "split across the group";
-  const extra = item.optional ? ", optional" : "";
-  return `${item.name} (${item.category}): $${item.amount}, ${who}${extra}`;
-}
 
 export function Planner({
   groupId,
@@ -51,44 +30,20 @@ export function Planner({
 }) {
   const [state, setState] = useState(initial);
   const [error, setError] = useState("");
-  const [cost, setCost] = useState(emptyCost);
-  const [editing, setEditing] = useState<number | undefined>();
-  const [costError, setCostError] = useState("");
   const [cityText, setCityText] = useState(defaultCity);
   const [shownCity, setShownCity] = useState(defaultCity);
   const [cityMessage, setCityMessage] = useState("");
-  const { friendNames, plans, blockers, costItems, unlinked } = state;
-  const optionalItems = costItems.filter((item) => item.optional);
-
-  async function onCostSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const result =
-      editing === undefined
-        ? await addCostItemAction(groupId, cost)
-        : await editCostItemAction(groupId, editing, cost);
-    if (!result.ok) {
-      setCostError(result.error);
-      return;
-    }
-    setCostError("");
-    setState(result.state);
-    setCost(emptyCost);
-    setEditing(undefined);
-  }
-
-  async function onRemoveCost(id: number) {
-    const result = await removeCostItemAction(groupId, id);
-    if (!result.ok) {
-      setCostError(result.error);
-      return;
-    }
-    setCostError("");
-    setState(result.state);
-    if (editing === id) {
-      setCost(emptyCost);
-      setEditing(undefined);
-    }
-  }
+  const { friendNames, unlinked, options } = state;
+  // Optional extras from every option, which a member can opt into.
+  const optionalItems = options.flatMap((option) =>
+    option.costs
+      .filter((item) => item.optional)
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        option: option.destination,
+      })),
+  );
 
   async function onOrganizerAction(
     action: (groupId: string) => Promise<ActionResult>,
@@ -193,140 +148,7 @@ export function Planner({
         )}
       </section>
 
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold">Trip costs</h2>
-        <p className="text-sm text-slate-700">
-          Type in extras such as travel, food and activities. A shared amount is
-          the total for the group. A per-person amount is what each person pays.
-        </p>
-        <ul aria-label="Trip cost list" className="space-y-2">
-          {costItems.map((item) => (
-            <li
-              key={item.id}
-              className="flex flex-wrap items-center gap-2 rounded-md border border-slate-300 p-2"
-            >
-              <span>{describeItem(item)}</span>
-              <button
-                type="button"
-                aria-label={`Edit ${item.name}`}
-                className={`${buttonClass} ${secondaryClass}`}
-                onClick={() => {
-                  setEditing(item.id);
-                  setCostError("");
-                  setCost({
-                    name: item.name,
-                    category: item.category,
-                    amount: String(item.amount),
-                    perPerson: item.perPerson,
-                    optional: item.optional,
-                  });
-                }}
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                aria-label={`Remove ${item.name}`}
-                className={`${buttonClass} ${secondaryClass}`}
-                onClick={() => onRemoveCost(item.id)}
-              >
-                Remove
-              </button>
-            </li>
-          ))}
-        </ul>
-        <form onSubmit={onCostSubmit} noValidate className="space-y-4">
-          <p>
-            <label className="flex flex-col gap-1 font-medium">
-              Cost item
-              <input
-                type="text"
-                value={cost.name}
-                onChange={(e) => setCost({ ...cost, name: e.target.value })}
-                className={inputClass}
-              />
-            </label>
-          </p>
-          <p>
-            <label className="flex flex-col gap-1 font-medium">
-              Category
-              <select
-                value={cost.category}
-                onChange={(e) => setCost({ ...cost, category: e.target.value })}
-                className={inputClass}
-              >
-                {costCategories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </p>
-          <p>
-            <label className="flex flex-col gap-1 font-medium">
-              Amount
-              <input
-                type="text"
-                inputMode="decimal"
-                value={cost.amount}
-                onChange={(e) => setCost({ ...cost, amount: e.target.value })}
-                className={inputClass}
-              />
-            </label>
-          </p>
-          <p className="flex flex-wrap gap-4">
-            <label className="flex min-h-11 items-center gap-2">
-              <input
-                type="checkbox"
-                checked={cost.perPerson}
-                onChange={(e) =>
-                  setCost({ ...cost, perPerson: e.target.checked })
-                }
-                className={`size-5 accent-teal-700 ${focus}`}
-              />
-              Paid by each person
-            </label>
-            <label className="flex min-h-11 items-center gap-2">
-              <input
-                type="checkbox"
-                checked={cost.optional}
-                onChange={(e) =>
-                  setCost({ ...cost, optional: e.target.checked })
-                }
-                className={`size-5 accent-teal-700 ${focus}`}
-              />
-              Optional
-            </label>
-          </p>
-          {costError && (
-            <p role="alert" className="font-medium text-red-700">
-              {costError}
-            </p>
-          )}
-          <p className="flex flex-wrap gap-2">
-            <button
-              type="submit"
-              className={`${buttonClass} bg-teal-700 text-white hover:bg-teal-800`}
-            >
-              {editing === undefined ? "Add cost" : "Save cost"}
-            </button>
-            {editing !== undefined && (
-              <button
-                type="button"
-                className={`${buttonClass} ${secondaryClass}`}
-                onClick={() => {
-                  setEditing(undefined);
-                  setCost(emptyCost);
-                  setCostError("");
-                }}
-              >
-                Cancel edit
-              </button>
-            )}
-          </p>
-        </form>
-      </section>
+      <OptionsSection groupId={groupId} state={state} onState={setState} />
 
       <section className="space-y-2">
         <h2 className="text-xl font-semibold">Group ({friendNames.length})</h2>
@@ -364,35 +186,6 @@ export function Planner({
             </ul>
           </>
         )}
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-xl font-semibold">Plans</h2>
-        {blockers.length > 0 && (
-          <section aria-label="No plan">
-            <pre className="rounded-md border border-slate-300 bg-slate-50 p-3 text-sm whitespace-pre-wrap">
-              {blockers.join("\n")}
-            </pre>
-          </section>
-        )}
-        <ol aria-label="Plans" className="space-y-3">
-          {plans.map((plan) => (
-            <li
-              key={`${plan.stay}-${plan.weekend}`}
-              className="rounded-md border border-slate-300 p-3"
-            >
-              <strong>{plan.stay}</strong>, {plan.weekend}, $
-              {plan.pricePerPerson} each
-              <ul className="mt-1 list-inside list-disc text-sm text-slate-700">
-                {plan.compromises.map(({ name, missing }) => (
-                  <li key={name}>
-                    {name} goes without: {missing.join(", ")}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ol>
       </section>
     </div>
   );

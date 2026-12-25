@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { friends as sampleFriends, stays as sampleStays } from "../sample.ts";
+import {
+  friends as sampleFriends,
+  sampleOption,
+  stays as sampleStays,
+} from "../sample.ts";
 import { bestPlans } from "../solver.ts";
 import type { Friend, Stay } from "../types.ts";
 import { type Connection, connectInMemory } from "./db.ts";
@@ -7,6 +11,7 @@ import {
   addCostItem,
   addFriend,
   addStays,
+  createOption,
   createTrip,
   ensureTrip,
   listCostItems,
@@ -34,6 +39,14 @@ beforeEach(async () => {
 afterEach(async () => {
   await connection.close();
 });
+
+// A made-up option on the weekend of the sample stays.
+const june = {
+  destination: "Test lake",
+  startDate: "2027-06-12",
+  endDate: "2027-06-12",
+  styles: [],
+};
 
 const robin: Friend = {
   name: "Robin",
@@ -99,9 +112,11 @@ describe("friends and stays", () => {
       name: "a",
       destination: "b",
     });
-    await addStays(connection.db, trip.id, [{ ...cabin, date: "2027-06-12" }]);
+    const option = await createOption(connection.db, trip.id, june);
+    await addStays(connection.db, option.id, [cabin]);
     await addFriend(connection.db, trip.id, robin);
-    // Weekend names become ranges on the matching stay's date.
+    // Weekend names become ranges on the dates of the option that has a stay
+    // with that name.
     expect(await listFriends(connection.db, trip.id)).toEqual([
       {
         ...robin,
@@ -117,7 +132,8 @@ describe("friends and stays", () => {
       name: "a",
       destination: "b",
     });
-    await addStays(connection.db, trip.id, [cabin]);
+    const option = await createOption(connection.db, trip.id, june);
+    await addStays(connection.db, option.id, [cabin]);
     expect(await listStays(connection.db, trip.id)).toEqual([cabin]);
   });
 
@@ -131,7 +147,8 @@ describe("friends and stays", () => {
       destination: "d",
     });
     await addFriend(connection.db, one.id, robin);
-    await addStays(connection.db, one.id, [cabin]);
+    const option = await createOption(connection.db, one.id, june);
+    await addStays(connection.db, option.id, [cabin]);
     expect(await listFriends(connection.db, two.id)).toEqual([]);
     expect(await listStays(connection.db, two.id)).toEqual([]);
     await removeUnlinkedFriends(connection.db, two.id);
@@ -154,12 +171,11 @@ describe("friends and stays", () => {
     expect(await listFriends(connection.db, trip.id)).toEqual(
       sampleFriends.map((f) => ({
         ...f,
-        dateRanges: sampleStays
-          .filter((s) => f.availableWeekends.includes(s.weekend))
-          .map((s) => s.date as string)
-          .filter((d, i, all) => all.indexOf(d) === i)
-          .sort()
-          .map((d) => ({ start: d, end: d })),
+        // Everyone is free on a weekend that the sample option's stays use, so
+        // each gets the sample option's dates.
+        dateRanges: [
+          { start: sampleOption.startDate, end: sampleOption.endDate },
+        ],
         interests: [],
         ruledOutPlaces: [],
       })),
@@ -191,7 +207,8 @@ describe("cost items", () => {
         optional: true,
       },
     ] as const;
-    for (const item of items) await addCostItem(connection.db, trip.id, item);
+    const option = await createOption(connection.db, trip.id, june);
+    for (const item of items) await addCostItem(connection.db, option.id, item);
     const stored = await listCostItems(connection.db, trip.id);
     expect(stored.map(({ id: _id, ...rest }) => rest)).toEqual(items);
     expect(new Set(stored.map((i) => i.id)).size).toBe(items.length);
@@ -202,8 +219,9 @@ describe("cost items", () => {
       name: "a",
       destination: "b",
     });
+    const option = await createOption(connection.db, trip.id, june);
     await expect(
-      addCostItem(connection.db, trip.id, {
+      addCostItem(connection.db, option.id, {
         name: "Bad",
         // @ts-expect-error not a real category
         category: "gifts",
@@ -223,7 +241,8 @@ describe("cost items", () => {
       name: "c",
       destination: "d",
     });
-    await addCostItem(connection.db, one.id, {
+    const option = await createOption(connection.db, one.id, june);
+    await addCostItem(connection.db, option.id, {
       name: "Food",
       category: "food",
       amount: 10,
@@ -239,26 +258,36 @@ describe("public state", () => {
     const trip = await ensureTrip(connection.db, groupId);
     await loadSampleGroup(connection.db, trip.id);
     const state = await publicState(connection.db, trip);
-    // Same solver, with the stored friends and the trip's cost items.
-    expect(state.plans).toEqual(
+    // Same solver, with the stored friends and the option's cost items. The
+    // stays take the option's dates.
+    const dates = { start: sampleOption.startDate, end: sampleOption.endDate };
+    const solverStays = sampleStays.map(({ date: _date, ...stay }) => ({
+      ...stay,
+      dates,
+    }));
+    const [option] = state.options;
+    expect(option?.plans).toEqual(
       bestPlans(
-        sampleStays,
+        solverStays,
         await listFriends(connection.db, trip.id),
         3,
         await listCostItems(connection.db, trip.id),
+        { estimates: [], defaultCity: "Philadelphia" },
       ),
     );
-    expect(state.plans.length).toBeGreaterThan(0);
+    expect(option?.plans.length).toBeGreaterThan(0);
     expect(state.friendNames).toEqual(sampleFriends.map((f) => f.name));
-    expect(state.blockers).toEqual([]);
+    expect(option?.blockers).toEqual([]);
   });
 
   it("explains when no plan works", async () => {
     const trip = await ensureTrip(connection.db, groupId);
     await addFriend(connection.db, trip.id, { ...robin, maxBudget: 1 });
     const state = await publicState(connection.db, trip);
-    expect(state.plans).toEqual([]);
-    expect(state.blockers.join("\n")).toContain("No plan works for everyone");
+    expect(state.options[0]?.plans).toEqual([]);
+    expect(state.options[0]?.blockers.join("\n")).toContain(
+      "No plan works for everyone",
+    );
   });
 
   it("never carries budgets or must-haves", async () => {

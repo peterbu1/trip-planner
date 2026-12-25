@@ -51,8 +51,9 @@ it("moves an existing trip into a group, keeping its data", async () => {
       join groups g on g.id = t.group_id
       join group_members m on m.group_id = g.id
       join friends f on f.trip_id = t.id
-      join stays s on s.trip_id = t.id
-      join cost_items c on c.trip_id = t.id
+      join trip_options x on x.trip_id = t.id
+      join stays s on s.option_id = x.id
+      join cost_items c on c.option_id = x.id
       join friend_cost_opt_ins o on o.cost_item_id = c.id
     `);
     expect(rows).toEqual([
@@ -181,6 +182,161 @@ it("adds your details to a populated database without losing data", async () => 
         values (101, 7, 'Another', 1, '{}', '{}', '{}'),
                (102, 7, 'And another', 1, '{}', '{}', '{}')
     `);
+  } finally {
+    await client.close();
+  }
+}, 30_000);
+
+it("turns each existing trip into one option, keeping stays, costs and opt-ins", async () => {
+  const client = new PGlite("memory://");
+  try {
+    await run(client, 0, 5);
+    await client.exec(`
+      insert into "user" (id, name, email) values
+        ('u1', 'Olive', 'olive@example.test'),
+        ('u2', 'Bee', 'bee@example.test');
+      insert into groups (id, name, organizer_id) values
+        ('g1', 'Lake', 'u1'), ('g2', 'Hills', 'u2'),
+        ('g3', 'Empty', 'u2'), ('g4', 'Mixed', 'u2');
+      insert into trips (id, group_id, name, destination, styles) values
+        (1, 'g1', 'Lake week', 'Lake', '{beach,food}'),
+        (2, 'g2', 'Hill week', 'Hills', '{}'),
+        (3, 'g3', 'Nothing yet', 'Nowhere', '{}'),
+        (4, 'g4', 'Mixed week', 'Mix', '{}');
+      insert into friends (id, trip_id, name, added_by, max_budget,
+          available_weekends, must_haves, nice_to_haves, date_ranges)
+        values (1, 1, 'Robin', 'u1', 500, '{June 12}', '{}', '{}',
+                '{2027-06-12/2027-06-12}');
+      insert into cost_items (id, trip_id, name, category, amount,
+          per_person, optional) values
+        (1, 1, 'Ski pass', 'activity', 80, true, true),
+        (2, 2, 'Fuel', 'travel', 40, false, false);
+      insert into friend_cost_opt_ins (friend_id, cost_item_id) values (1, 1);
+    `);
+    // Stay names are data: quotes, semicolons and odd weekends must survive.
+    const odd = `O'Brien's "Cabin"; drop table stays; --`;
+    const add = (
+      trip: number,
+      name: string,
+      weekend: string,
+      date: string | null,
+    ) =>
+      client.query(
+        `insert into stays (trip_id, name, weekend, date, total_price, beds, amenities)
+         values ($1, $2, $3, $4, 900, 6, '{parking}')`,
+        [trip, name, weekend, date],
+      );
+    await add(1, odd, "June 12", "2027-06-12");
+    await add(1, "Lodge", "June 14", "2027-06-14");
+    await add(2, "Odd", "Midsummer", null);
+    await add(2, "Dated", "June 12", "2027-06-12");
+    await add(4, "Same", "June 12", "2027-06-12");
+    await add(4, "Same again", "June 12", "2027-06-12");
+
+    await run(client, 6, 9999);
+
+    const options = await client.query(`
+      select t.id as trip, o.destination, o.start_date, o.end_date, o.styles,
+             o.created_by
+      from trip_options o join trips t on t.id = o.trip_id order by t.id
+    `);
+    const base = { styles: [] as string[] };
+    expect(options.rows).toEqual([
+      // Every stay has a date: the option runs from the first to the last.
+      {
+        trip: 1,
+        destination: "Lake",
+        start_date: "2027-06-12",
+        end_date: "2027-06-14",
+        styles: ["beach", "food"],
+        created_by: "u1",
+      },
+      // One stay has no date, so the dates cannot be derived. Left empty.
+      {
+        ...base,
+        trip: 2,
+        destination: "Hills",
+        start_date: null,
+        end_date: null,
+        created_by: "u2",
+      },
+      // A trip with no stays still becomes an option.
+      {
+        ...base,
+        trip: 3,
+        destination: "Nowhere",
+        start_date: null,
+        end_date: null,
+        created_by: "u2",
+      },
+      {
+        ...base,
+        trip: 4,
+        destination: "Mix",
+        start_date: "2027-06-12",
+        end_date: "2027-06-12",
+        created_by: "u2",
+      },
+    ]);
+
+    const stays = await client.query<{
+      trip: number;
+      name: string;
+      weekend: string;
+      date: string | null;
+    }>(`
+      select s.name, s.weekend, s.date, s.kind, s.total_price, s.beds,
+             s.amenities, s.link, s.price_low, t.id as trip
+      from stays s join trip_options o on o.id = s.option_id
+      join trips t on t.id = o.trip_id order by s.id
+    `);
+    expect(stays.rows.map((r) => [r.trip, r.name, r.weekend, r.date])).toEqual([
+      [1, odd, "June 12", "2027-06-12"],
+      [1, "Lodge", "June 14", "2027-06-14"],
+      [2, "Odd", "Midsummer", null],
+      [2, "Dated", "June 12", "2027-06-12"],
+      [4, "Same", "June 12", "2027-06-12"],
+      [4, "Same again", "June 12", "2027-06-12"],
+    ]);
+    // Existing stays are real listings with their beds and amenities intact.
+    expect(stays.rows[0]).toMatchObject({
+      kind: "listing",
+      total_price: 900,
+      beds: 6,
+      amenities: ["parking"],
+      link: null,
+      price_low: null,
+    });
+
+    const costs = await client.query(`
+      select c.id, c.name, t.id as trip, c.created_by
+      from cost_items c join trip_options o on o.id = c.option_id
+      join trips t on t.id = o.trip_id order by c.id
+    `);
+    expect(costs.rows).toEqual([
+      { id: 1, name: "Ski pass", trip: 1, created_by: null },
+      { id: 2, name: "Fuel", trip: 2, created_by: null },
+    ]);
+    // The opt-in still points at the same cost item.
+    const optIns = await client.query(
+      "select friend_id, cost_item_id from friend_cost_opt_ins",
+    );
+    expect(optIns.rows).toEqual([{ friend_id: 1, cost_item_id: 1 }]);
+    const friends = await client.query("select name, max_budget from friends");
+    expect(friends.rows).toEqual([{ name: "Robin", max_budget: 500 }]);
+
+    // The old trip columns are gone, and the new table works.
+    await expect(client.query("select trip_id from stays")).rejects.toThrow();
+    await client.exec(`
+      insert into travel_estimates (option_id, city, city_key, mode, low, high)
+      values (1, 'Boston', 'boston', 'drive', 20, 60)
+    `);
+    await expect(
+      client.exec(`
+        insert into travel_estimates (option_id, city, city_key, mode, low, high)
+        values (1, 'BOSTON', 'boston', 'fly', 50, 90)
+      `),
+    ).rejects.toThrow();
   } finally {
     await client.close();
   }

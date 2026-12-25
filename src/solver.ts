@@ -2,10 +2,11 @@ import {
   commonCost,
   costsFor,
   noCosts,
+  type Travel,
   type TripCosts,
   tripCost,
 } from "./cost.ts";
-import type { CostItem, Friend, Stay } from "./types.ts";
+import type { CostItem, Friend, Stay, Unconfirmed } from "./types.ts";
 
 export interface Compromise {
   name: string;
@@ -16,18 +17,31 @@ export interface Compromise {
 export interface Plan {
   stay: string;
   weekend: string;
+  // For an estimate this is the high end, the one budgets are checked against.
   pricePerPerson: number;
   compromises: Compromise[];
+  // Set only on an estimate: its low end. A plan with this is an estimate.
+  estimate?: true;
+  pricePerPersonLow?: number;
+  // What the stay does not say yet. These did not fail the plan.
+  unconfirmed?: Unconfirmed[];
+  link?: string;
 }
 
 export function pricePerPerson(stay: Stay, people: number): number {
   return Math.ceil(stay.totalPrice / people);
 }
 
-// With date ranges, one of them must cover the stay's date. A stay with no date
-// cannot be covered. Without ranges, the weekend names decide.
+// A stay in an option has the option's dates: one range must cover all of them
+// (an option with no dates cannot be covered). Otherwise, with date ranges,
+// one must cover the stay's date, and a stay with no date cannot be covered.
+// Without ranges, the weekend names decide.
 function coversStay(stay: Stay, friend: Friend): boolean {
   const { dateRanges } = friend;
+  if (stay.dates !== undefined) {
+    const { start, end } = stay.dates;
+    return (dateRanges ?? []).some((r) => r.start <= start && end <= r.end);
+  }
   if (dateRanges === undefined) {
     return friend.availableWeekends.includes(stay.weekend);
   }
@@ -47,8 +61,11 @@ const checks: Record<
   // The budget covers the whole trip, not only the stay.
   price: (stay, friend, people, costs) =>
     tripCost(stay, costs, friend, people) <= friend.maxBudget,
-  beds: (stay, _friend, people) => stay.beds >= people,
+  // Unknown beds or amenities on an estimate do not fail a plan.
+  beds: (stay, _friend, people) =>
+    stay.unconfirmed?.includes("beds") === true || stay.beds >= people,
   mustHaves: (stay, friend) =>
+    stay.unconfirmed?.includes("amenities") === true ||
     friend.mustHaves.every((m) => stay.amenities.includes(m)),
 };
 
@@ -82,9 +99,10 @@ export function isFeasible(
   stay: Stay,
   friends: readonly Friend[],
   items: readonly CostItem[] = [],
+  travel?: Travel,
 ): boolean {
   if (friends.length === 0) return false;
-  const costs = costsFor(items, friends);
+  const costs = costsFor(items, friends, travel);
   return limitKinds.every((kind) => groupMeets(kind, stay, friends, costs));
 }
 
@@ -101,13 +119,14 @@ export function explainNoPlan(
   stays: readonly Stay[],
   friends: readonly Friend[],
   items: readonly CostItem[] = [],
+  travel?: Travel,
 ): NoPlanReason {
   if (friends.length === 0) return { kind: "no-friends" };
   if (stays.length === 0) return { kind: "no-stays" };
-  if (stays.some((stay) => isFeasible(stay, friends, items))) {
+  if (stays.some((stay) => isFeasible(stay, friends, items, travel))) {
     return { kind: "feasible" };
   }
-  const costs = costsFor(items, friends);
+  const costs = costsFor(items, friends, travel);
   const limits = limitKinds.filter(
     (kind) => !stays.some((stay) => groupMeets(kind, stay, friends, costs)),
   );
@@ -157,6 +176,8 @@ export function describeBlockers(reason: NoPlanReason): string[] {
 }
 
 function compromisesFor(stay: Stay, friends: readonly Friend[]): Compromise[] {
+  // Nothing is known about the amenities, so nobody can be said to go without.
+  if (stay.unconfirmed?.includes("amenities")) return [];
   return friends
     .map((friend) => ({
       name: friend.name,
@@ -174,22 +195,39 @@ export function bestPlans(
   friends: readonly Friend[],
   limit = 3,
   items: readonly CostItem[] = [],
+  travel?: Travel,
 ): Plan[] {
-  const costs = costsFor(items, friends);
+  const costs = costsFor(items, friends, travel);
   const worst = (plan: Plan) =>
     Math.max(0, ...plan.compromises.map((c) => c.missing.length));
   const total = (plan: Plan) =>
     plan.compromises.reduce((sum, c) => sum + c.missing.length, 0);
 
   return stays
-    .filter((stay) => isFeasible(stay, friends, items))
-    .map((stay) => ({
-      stay: stay.name,
-      weekend: stay.weekend,
-      // What everyone pays alike. Never one friend's own total.
-      pricePerPerson: commonCost(stay, costs, friends.length),
-      compromises: compromisesFor(stay, friends),
-    }))
+    .filter((stay) => isFeasible(stay, friends, items, travel))
+    .map(
+      (stay): Plan => ({
+        stay: stay.name,
+        weekend: stay.weekend,
+        // What everyone pays alike. Never one friend's own total.
+        pricePerPerson: commonCost(stay, costs, friends.length),
+        compromises: compromisesFor(stay, friends),
+        ...(stay.estimate
+          ? {
+              estimate: true as const,
+              pricePerPersonLow: commonCost(
+                { ...stay, totalPrice: stay.priceLow ?? stay.totalPrice },
+                costs,
+                friends.length,
+              ),
+            }
+          : {}),
+        ...(stay.unconfirmed && stay.unconfirmed.length > 0
+          ? { unconfirmed: stay.unconfirmed }
+          : {}),
+        ...(stay.link === undefined ? {} : { link: stay.link }),
+      }),
+    )
     .sort(
       (a, b) =>
         worst(a) - worst(b) ||
