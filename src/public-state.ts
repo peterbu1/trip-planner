@@ -7,6 +7,10 @@ export interface PublicState {
   destination: string;
   friendNames: string[];
   weekends: string[];
+  // The date each stay's weekend falls on, so members can enter date ranges.
+  stayDates: { weekend: string; date: string }[];
+  // Entries not tied to a member. Only the organizer can delete them.
+  unlinked: { id: number; name: string }[];
   amenities: string[];
   // The trip's cost items. Shared amounts are group-visible. Who opted in is not.
   costItems: CostItem[];

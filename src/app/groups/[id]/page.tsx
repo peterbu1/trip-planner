@@ -14,7 +14,7 @@ export default async function GroupPage({
   const { id } = await params;
   const page = await loadGroupPage(id);
   if (!page) notFound();
-  const { group, members, invites, state } = page;
+  const { group, members, invites, state, mine } = page;
   return (
     <main className="space-y-8">
       <div>
@@ -41,6 +41,8 @@ export default async function GroupPage({
         key={state.friendNames.join("\n")}
         groupId={group.id}
         isOrganizer={group.isOrganizer}
+        defaultCity={group.defaultCity}
+        mine={mine}
         initial={state}
       />
     </main>

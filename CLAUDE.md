@@ -48,6 +48,19 @@ simulated friends.
   `src/public-state.ts`, never budgets or must-haves. Without `DATABASE_URL`
   it uses PGlite in `.data/` (git-ignored; `PGLITE_DATA_DIR` changes it).
   Tests use an in-memory database. The CLI stays database-free.
+- Your details: each member has one entry per trip, saved with
+  `saveMyDetailsAction` (budget, date ranges, must-haves, nice-to-haves,
+  interests, ruled-out places, starting city). No action takes a member or
+  entry id, so a call only reaches the caller's own entry; the name is the
+  member's display name. `src/friend-input.ts` checks the input (limits live
+  there). Only the budget and date ranges affect plans: a stay works for a
+  friend only if a range covers `stay.date`. Interests, ruled-out places and
+  starting city are only stored. The group sees only whether a member has
+  filled in (a budget and one range), plus the group's default city, which
+  only the organizer sets. Entries with no member (the sample group, old
+  entries, extras kept by the migration) stay in plans; the organizer can
+  delete them and nobody can edit them. "Load sample group" and "Clear group"
+  touch only those.
 - Groups: a group owns one trip, and a user can be in many groups.
   `src/server/groups.ts` holds groups, members, invite links (only a token
   hash is stored), the member cap and removal. Each function takes the user id

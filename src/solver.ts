@@ -24,6 +24,18 @@ export function pricePerPerson(stay: Stay, people: number): number {
   return Math.ceil(stay.totalPrice / people);
 }
 
+// With date ranges, one of them must cover the stay's date. A stay with no date
+// cannot be covered. Without ranges, the weekend names decide.
+function coversStay(stay: Stay, friend: Friend): boolean {
+  const { dateRanges } = friend;
+  if (dateRanges === undefined) {
+    return friend.availableWeekends.includes(stay.weekend);
+  }
+  const date = stay.date;
+  if (date === undefined) return false;
+  return dateRanges.some((r) => r.start <= date && date <= r.end);
+}
+
 export type LimitKind = "dates" | "price" | "beds" | "mustHaves";
 
 // Each check judges one kind of hard limit for one friend.
@@ -31,7 +43,7 @@ const checks: Record<
   LimitKind,
   (stay: Stay, friend: Friend, people: number, costs: TripCosts) => boolean
 > = {
-  dates: (stay, friend) => friend.availableWeekends.includes(stay.weekend),
+  dates: (stay, friend) => coversStay(stay, friend),
   // The budget covers the whole trip, not only the stay.
   price: (stay, friend, people, costs) =>
     tripCost(stay, costs, friend, people) <= friend.maxBudget,

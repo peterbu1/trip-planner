@@ -71,3 +71,110 @@ it("moves an existing trip into a group, keeping its data", async () => {
     await client.close();
   }
 }, 30_000);
+
+it("adds your details to a populated database without losing data", async () => {
+  const client = new PGlite("memory://");
+  try {
+    await run(client, 0, 4);
+    await client.exec(`
+      insert into "user" (id, name, email) values
+        ('u1', 'Olive', 'olive@example.test'),
+        ('u2', 'Bee', 'bee@example.test');
+      insert into groups (id, name, organizer_id) values ('g1', 'Lake', 'u1');
+      insert into trips (id, group_id, name, destination)
+        values (7, 'g1', 'Lake week', 'Lake');
+      insert into stays (trip_id, name, weekend, total_price, beds, amenities)
+        values (7, 'Cabin', 'June 12', 900, 6, '{}'),
+               (7, 'Lodge', 'June 19', 900, 6, '{}'),
+               (7, 'Odd', 'Midsummer', 900, 6, '{}');
+      insert into friends (id, trip_id, name, added_by, max_budget,
+          available_weekends, must_haves, nice_to_haves) values
+        (1, 7, 'Sample', null, 500, '{June 12,June 19}', '{parking}', '{}'),
+        (2, 7, 'Bee', 'u2', 300, '{June 19}', '{}', '{hot tub}'),
+        (3, 7, 'Bee again', 'u2', 200, '{June 12}', '{}', '{}'),
+        (4, 7, 'Nowhere', 'u1', 100, '{Midsummer}', '{}', '{}');
+    `);
+
+    await run(client, 5, 9999);
+
+    const { rows } = await client.query(`
+      select id, name, added_by, max_budget, available_weekends,
+             must_haves, date_ranges, interests, ruled_out_places,
+             starting_city
+      from friends order by id
+    `);
+    const none = { interests: [], ruled_out_places: [], starting_city: null };
+    expect(rows).toEqual([
+      {
+        id: 1,
+        name: "Sample",
+        added_by: null,
+        max_budget: 500,
+        available_weekends: ["June 12", "June 19"],
+        must_haves: ["parking"],
+        date_ranges: ["2027-06-12/2027-06-12", "2027-06-19/2027-06-19"],
+        ...none,
+      },
+      {
+        id: 2,
+        name: "Bee",
+        added_by: "u2",
+        max_budget: 300,
+        available_weekends: ["June 19"],
+        must_haves: [],
+        date_ranges: ["2027-06-19/2027-06-19"],
+        ...none,
+      },
+      // The second entry is kept, but no longer tied to the member.
+      {
+        id: 3,
+        name: "Bee again",
+        added_by: null,
+        max_budget: 200,
+        available_weekends: ["June 12"],
+        must_haves: [],
+        date_ranges: ["2027-06-12/2027-06-12"],
+        ...none,
+      },
+      {
+        id: 4,
+        name: "Nowhere",
+        added_by: "u1",
+        max_budget: 100,
+        available_weekends: ["Midsummer"],
+        must_haves: [],
+        date_ranges: [],
+        ...none,
+      },
+    ]);
+
+    const stays = await client.query(
+      "select name, weekend, date from stays order by id",
+    );
+    expect(stays.rows).toEqual([
+      { name: "Cabin", weekend: "June 12", date: "2027-06-12" },
+      { name: "Lodge", weekend: "June 19", date: "2027-06-19" },
+      { name: "Odd", weekend: "Midsummer", date: null },
+    ]);
+
+    const group = await client.query("select default_city from groups");
+    expect(group.rows).toEqual([{ default_city: "Philadelphia" }]);
+
+    // A member now has one entry per trip, but unlinked entries can be many.
+    await expect(
+      client.exec(`
+        insert into friends (id, trip_id, name, added_by, max_budget,
+            available_weekends, must_haves, nice_to_haves)
+          values (100, 7, 'Dup', 'u2', 1, '{}', '{}', '{}')
+      `),
+    ).rejects.toThrow();
+    await client.exec(`
+      insert into friends (id, trip_id, name, max_budget, available_weekends,
+          must_haves, nice_to_haves)
+        values (101, 7, 'Another', 1, '{}', '{}', '{}'),
+               (102, 7, 'And another', 1, '{}', '{}', '{}')
+    `);
+  } finally {
+    await client.close();
+  }
+}, 30_000);

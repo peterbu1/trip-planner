@@ -59,6 +59,47 @@ describe("bestPlans", () => {
   });
 });
 
+describe("date ranges", () => {
+  const dated: Stay = { ...stay, date: "2027-06-12" };
+  const rich = { ...friend, maxBudget: 1000 };
+  const ranged = (start: string, end: string): Friend => ({
+    ...rich,
+    availableWeekends: [],
+    dateRanges: [{ start, end }],
+  });
+
+  it("accepts a stay whose date a range covers, ends included", () => {
+    expect(isFeasible(dated, [ranged("2027-06-10", "2027-06-14")])).toBe(true);
+    expect(isFeasible(dated, [ranged("2027-06-12", "2027-06-12")])).toBe(true);
+  });
+
+  it("rejects a stay outside every range", () => {
+    expect(isFeasible(dated, [ranged("2027-06-13", "2027-06-14")])).toBe(false);
+    expect(isFeasible(dated, [ranged("2027-06-01", "2027-06-11")])).toBe(false);
+    const reason = explainNoPlan([dated], [ranged("2027-06-13", "2027-06-14")]);
+    expect(reason).toMatchObject({ kind: "blocked", limits: ["dates"] });
+  });
+
+  it("needs every friend's ranges to cover it", () => {
+    const both = [
+      ranged("2027-06-10", "2027-06-14"),
+      ranged("2027-07-01", "2027-07-02"),
+    ];
+    expect(isFeasible(dated, both)).toBe(false);
+  });
+
+  it("never covers a stay with no date, and ignores weekend names", () => {
+    expect(isFeasible(stay, [ranged("2027-01-01", "2027-12-31")])).toBe(false);
+    const named = { ...ranged("2027-07-01", "2027-07-02") };
+    named.availableWeekends = ["June 12"];
+    expect(isFeasible(dated, [named])).toBe(false);
+  });
+
+  it("still uses weekend names when a friend has no ranges", () => {
+    expect(isFeasible(dated, [rich])).toBe(true);
+  });
+});
+
 describe("explainNoPlan", () => {
   it.each([
     ["dates", { weekend: "June 19" }],

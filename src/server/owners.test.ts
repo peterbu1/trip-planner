@@ -76,7 +76,7 @@ describe("owners", () => {
     expect(await listFriends(connection.db, mine.id)).toEqual([]);
     expect(await listStays(connection.db, mine.id)).toEqual([]);
     expect(await listCostItems(connection.db, mine.id)).toEqual([]);
-    expect(await listFriends(connection.db, theirs.id)).toEqual([robin]);
+    expect(await listFriends(connection.db, theirs.id)).toMatchObject([robin]);
     expect(await listStays(connection.db, theirs.id)).toEqual(sampleStays);
   });
 

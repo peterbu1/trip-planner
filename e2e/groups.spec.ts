@@ -55,15 +55,35 @@ test("an organizer invites a friend, who joins through the link", async ({
     friend.getByRole("button", { name: "Load sample group" }),
   ).toHaveCount(0);
 
-  // A member can add a friend entry.
+  // A member fills in their own details. The name is their display name.
   await friend.waitForLoadState("networkidle");
-  await friend.getByLabel("Name").fill("Robin");
-  await friend.getByLabel("Max budget").fill("500");
-  await friend.getByLabel("Weekend: June 12").check();
-  await friend.getByRole("button", { name: "Add friend" }).click();
+  await friend.getByLabel("Max budget").fill("500321");
+  await friend.getByLabel("Range 1 start").fill("2027-06-10");
+  await friend.getByLabel("Range 1 end").fill("2027-06-14");
+  await friend.getByLabel("My starting city").fill("Zanzibar");
+  await friend.getByRole("button", { name: "Save my details" }).click();
+  await expect(friend.getByTestId("details-saved")).toBeVisible();
   await expect(friend.getByRole("list", { name: "Friends" })).toContainText(
-    "Robin",
+    "Bee",
   );
+
+  // The organizer sees that Bee filled in, but none of what they entered.
+  await organizer.reload();
+  await organizer.waitForLoadState("networkidle");
+  const beeRow = organizer
+    .getByRole("list", { name: "Members" })
+    .locator("> li", { hasText: "Bee" });
+  await expect(beeRow).toContainText("Details filled in");
+  await expect(
+    organizer
+      .getByRole("list", { name: "Members" })
+      .locator("> li", { hasText: "Olive" }),
+  ).toContainText("Details not yet");
+  await expect(organizer.locator("main")).not.toContainText("500321");
+  await expect(organizer.locator("main")).not.toContainText("Zanzibar");
+  // The organizer's own form is empty: it holds nothing of Bee's.
+  await expect(organizer.getByLabel("Max budget")).toHaveValue("");
+  await expect(organizer.getByLabel("My starting city")).toHaveValue("");
 
   // Someone outside the group gets the same page as for a group that is not there.
   await signIn(stranger, newEmail());
@@ -82,7 +102,7 @@ test("an organizer invites a friend, who joins through the link", async ({
   ).not.toContainText("Bee");
   await expect(
     organizer.getByRole("list", { name: "Friends" }),
-  ).not.toContainText("Robin");
+  ).not.toContainText("Bee");
   const gone = await friend.goto(path);
   expect(gone?.status()).toBe(404);
 
