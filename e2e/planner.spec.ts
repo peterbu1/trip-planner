@@ -105,8 +105,10 @@ test("loads the sample group, shows plans, and clears", async ({ page }) => {
   await expect(friends).toHaveCount(12);
   const plans = page.getByRole("list", { name: "Plans" }).locator("> li");
   await expect(plans.first()).toContainText("each");
-  // Every sample stay now takes the option's dates, so the cheapest stay has
-  // everything and leads. Some plan among the top few has someone going without.
+  // Every sample stay takes the option's dates, so the cheapest stay with every
+  // amenity leads, and a later plan shows who would go without.
+  await expect(plans.first()).toContainText("Creek Cottage");
+  await expect(plans.first()).not.toContainText("goes without");
   await expect(plans.filter({ hasText: "goes without" }).first()).toBeVisible();
   expect(await plans.count()).toBeLessThanOrEqual(3);
   await page.getByRole("button", { name: "Clear group" }).click();

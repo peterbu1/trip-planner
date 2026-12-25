@@ -438,10 +438,14 @@ async function listTravel(db: Db, tripId: number): Promise<TravelRow[]> {
   }));
 }
 
+// Postgres reports a broken unique index as 23505. Drizzle wraps the driver's
+// error, so look at the cause too.
 function isDuplicate(error: unknown): boolean {
-  const text = String((error as { message?: unknown })?.message ?? error);
-  const cause = String((error as { cause?: unknown })?.cause ?? "");
-  return /unique|duplicate/i.test(`${text} ${cause}`);
+  const { code, cause } = error as {
+    code?: unknown;
+    cause?: { code?: unknown };
+  };
+  return code === "23505" || cause?.code === "23505";
 }
 
 export async function addTravelEstimate(
@@ -936,7 +940,8 @@ export async function publicState(
       ({ id: _i, optionId: _o, createdBy: _c, ...t }): TravelEstimate => t,
     );
     const context = { estimates, defaultCity };
-    const plans = bestPlans(solverStays, group, 3, items, context);
+    // An option with no dates has no plans, whatever its friends entered.
+    const plans = dates ? bestPlans(solverStays, group, 3, items, context) : [];
     const blockers =
       plans.length === 0
         ? [
