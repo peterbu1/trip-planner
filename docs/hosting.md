@@ -67,6 +67,9 @@ Production). Never commit them.
 | `RESEND_API_KEY`, `EMAIL_FROM`             | optional           | Emailed links need a verified domain                                           |
 | `CONTACT_EMAIL`                            | optional           | Shown on `/privacy`. Without it the page says to contact whoever invited you   |
 
+A pooled address is recognized only by `-pooler` in its host name, as Neon
+names it. Another provider's pooler would not be detected.
+
 No custom domain: use the default `*.vercel.app` URL.
 
 ## Owner checklist (first time)
@@ -84,9 +87,9 @@ No custom domain: use the default `*.vercel.app` URL.
 5. Deploy only after CI passes: in the Vercel project, open Settings, Git
    and turn on Deployment Checks, requiring the GitHub Actions job `checks`
    (workflow "CI") before production is promoted. Confirm Deployment Checks
-   are available on Hobby; if not, use Vercel's "Ignored Build Step" or a
-   deploy job added by hand (this repository's `.github/` is not edited by
-   the assistant).
+   are available on Hobby; if not, add a deploy job by hand that runs only
+   after CI passes (this repository's `.github/` is not edited by the
+   assistant).
 6. Open the URL, sign in, create a group, and check `/privacy`.
 
 ## Runbook

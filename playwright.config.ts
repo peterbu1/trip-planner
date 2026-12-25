@@ -36,6 +36,7 @@ export default defineConfig({
       GOOGLE_CLIENT_SECRET: "",
       RESEND_API_KEY: "",
       EMAIL_FROM: "",
+      CONTACT_EMAIL: "",
     },
   },
 });

@@ -22,8 +22,15 @@ export default function PrivacyPage() {
       <section className="space-y-2">
         <h2 className="text-xl font-semibold">What is stored</h2>
         <ul className="list-disc space-y-1 pl-5">
+          <li>Your email address and name from sign-in.</li>
           <li>
-            Your email address and name from sign-in, and sign-in sessions.
+            If you sign in with Google: your Google account ID, profile picture
+            link and the sign-in tokens Google sends.
+          </li>
+          <li>
+            For each sign-in session: your IP address and browser details, and
+            when it expires. Emailed sign-in links are kept until they are used
+            or expire.
           </li>
           <li>
             Groups you belong to, their trips, destination options, stays, cost
