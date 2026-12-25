@@ -1,12 +1,19 @@
 import { redirect } from "next/navigation";
+import { safeNextPath } from "../../next-path.ts";
 import { authProviders } from "../../server/auth-config.ts";
 import { getUser } from "../../server/session.ts";
 import { SignInForm } from "./sign-in-form.tsx";
 
 export const dynamic = "force-dynamic";
 
-export default async function SignInPage() {
-  if (await getUser()) redirect("/");
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string | string[] }>;
+}) {
+  // Only a path on this site, so a crafted link cannot send anyone elsewhere.
+  const next = safeNextPath((await searchParams).next) ?? "/";
+  if (await getUser()) redirect(next);
   const { google, emailLink } = authProviders();
   return (
     <main className="space-y-6">
@@ -17,7 +24,7 @@ export default async function SignInPage() {
         </p>
       </div>
       {google || emailLink ? (
-        <SignInForm google={google} emailLink={emailLink} />
+        <SignInForm google={google} emailLink={emailLink} next={next} />
       ) : (
         <p role="alert" className="font-medium text-red-700">
           Sign-in is not set up on this server.

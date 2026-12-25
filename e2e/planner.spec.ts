@@ -1,12 +1,14 @@
 import { expect, test } from "@playwright/test";
-import { newEmail, signIn } from "./auth.ts";
+import { createGroup, newEmail, signIn } from "./auth.ts";
+
+let groupPath = "";
 
 // The group is stored in the database, so every test starts from an empty one:
-// each signs in as a new user.
+// each signs in as a new user and creates a new group.
 test.beforeEach(async ({ page }) => {
   await signIn(page, newEmail());
+  groupPath = await createGroup(page);
   await page.waitForLoadState("networkidle");
-  await page.getByRole("button", { name: "Clear group" }).click();
   await expect(
     page.getByRole("list", { name: "Friends" }).locator("> li"),
   ).toHaveCount(0);
@@ -25,7 +27,7 @@ test("a friend is still there after a reload", async ({ page }) => {
 });
 
 test("adds a friend and never shows the budget", async ({ page }) => {
-  await page.goto("/");
+  await page.goto(groupPath);
   await page.getByLabel("Name").fill("Robin");
   await page.getByLabel("Max budget").fill("987654");
   await page.getByLabel("Weekend: June 12").check();
@@ -38,7 +40,7 @@ test("adds a friend and never shows the budget", async ({ page }) => {
 });
 
 test("invalid input shows an error and adds nobody", async ({ page }) => {
-  await page.goto("/");
+  await page.goto(groupPath);
   await page.waitForLoadState("networkidle");
   const add = page.getByRole("button", { name: "Add friend" });
   const alert = page.locator("form [role=alert]");
@@ -62,7 +64,7 @@ test("invalid input shows an error and adds nobody", async ({ page }) => {
 });
 
 test("loads the sample group, shows plans, and clears", async ({ page }) => {
-  await page.goto("/");
+  await page.goto(groupPath);
   const friends = page.getByRole("list", { name: "Friends" }).locator("> li");
   await page.getByRole("button", { name: "Load sample group" }).click();
   await expect(friends).toHaveCount(12);
@@ -75,7 +77,7 @@ test("loads the sample group, shows plans, and clears", async ({ page }) => {
 });
 
 test("explains when no plan works", async ({ page }) => {
-  await page.goto("/");
+  await page.goto(groupPath);
   await page.getByLabel("Name").fill("Robin");
   await page.getByLabel("Max budget").fill("1");
   await page.getByLabel("Weekend: June 12").check();
@@ -87,7 +89,7 @@ test("explains when no plan works", async ({ page }) => {
 });
 
 test("adds, edits and removes a cost item", async ({ page }) => {
-  await page.goto("/");
+  await page.goto(groupPath);
   await page.waitForLoadState("networkidle");
   const items = page.getByRole("list", { name: "Trip cost list" });
   await page.getByLabel("Cost item").fill("Firewood");
@@ -107,7 +109,7 @@ test("adds, edits and removes a cost item", async ({ page }) => {
 });
 
 test("a cost item with a bad amount shows an error", async ({ page }) => {
-  await page.goto("/");
+  await page.goto(groupPath);
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Cost item").fill("Firewood");
   await page.getByLabel("Amount").fill("0");
@@ -120,7 +122,7 @@ test("a cost item with a bad amount shows an error", async ({ page }) => {
 test("opting into an optional extra counts toward that friend's budget", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto(groupPath);
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Cost item").fill("Spa day");
   await page.getByLabel("Amount").fill("9999");

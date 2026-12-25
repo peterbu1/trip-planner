@@ -22,6 +22,20 @@
       "when": 1798154354000,
       "tag": "0002_cynical_nuke",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798156026763,
+      "tag": "0003_groups",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798156033284,
+      "tag": "0004_trips_in_groups",
+      "breakpoints": true
     }
   ]
 }

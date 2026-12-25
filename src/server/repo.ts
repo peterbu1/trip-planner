@@ -50,22 +50,22 @@ function toTrip(row: typeof trips.$inferSelect): Trip {
 
 export async function createTrip(
   db: Db,
-  userId: string,
+  groupId: string,
   trip: NewTrip,
 ): Promise<Trip> {
   const [row] = await db
     .insert(trips)
-    .values({ ...trip, styles: trip.styles ?? [], userId })
+    .values({ ...trip, styles: trip.styles ?? [], groupId })
     .returning();
   return toTrip(row);
 }
 
-// Only the given user's trips.
-export async function listTrips(db: Db, userId: string): Promise<Trip[]> {
+// Only the given group's trip. Callers check membership first.
+export async function listTrips(db: Db, groupId: string): Promise<Trip[]> {
   const rows = await db
     .select()
     .from(trips)
-    .where(eq(trips.userId, userId))
+    .where(eq(trips.groupId, groupId))
     .orderBy(asc(trips.id));
   return rows.map(toTrip);
 }
@@ -100,12 +100,13 @@ export async function addFriend(
   db: Db,
   tripId: number,
   friend: Friend,
+  addedBy?: string,
 ): Promise<void> {
   const { optIns = [], ...rest } = friend;
   await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(friends)
-      .values({ ...rest, tripId })
+      .values({ ...rest, tripId, addedBy })
       .returning({ id: friends.id });
     if (!row || optIns.length === 0) return;
     const valid = await tx
@@ -224,15 +225,16 @@ export async function listCostItems(
   }));
 }
 
-// The one trip each user has for now. Created, with the sample stays, on first use.
-export async function ensureTrip(db: Db, userId: string): Promise<Trip> {
+// The one trip each group has. Created, with the sample stays, on first use.
+// Callers check membership first.
+export async function ensureTrip(db: Db, groupId: string): Promise<Trip> {
   return db.transaction(async (tx) => {
-    // Makes a second first request from this user wait, so only one trip is
+    // Makes a second first request for this group wait, so only one trip is
     // ever created.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
-    const [existing] = await listTrips(tx, userId);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${groupId}))`);
+    const [existing] = await listTrips(tx, groupId);
     if (existing) return existing;
-    const trip = await createTrip(tx, userId, defaultTrip);
+    const trip = await createTrip(tx, groupId, defaultTrip);
     await addStays(tx, trip.id, sampleStays);
     for (const { id: _id, ...item } of sampleCostItems) {
       await addCostItem(tx, trip.id, item);
@@ -288,8 +290,9 @@ export async function publicState(db: Db, trip: Trip): Promise<PublicState> {
   };
 }
 
-// Deletes the user and, by cascade, their sessions, linked accounts, trips and
-// everything under the trips. Other users' data is untouched.
+// Deletes the user and, by cascade, their sessions, linked accounts, memberships,
+// friend entries, and the groups they organize with those groups' trips and
+// everything under them. Other users' data is untouched.
 export async function deleteUser(db: Db, userId: string): Promise<void> {
   await db.delete(user).where(eq(user.id, userId));
 }

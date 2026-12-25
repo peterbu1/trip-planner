@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { costCategories } from "../cost.ts";
 import type { PublicState } from "../public-state.ts";
 import {
+  type ActionResult,
   addCostItemAction,
   addFriendAction,
   clearGroupAction,
@@ -68,7 +69,15 @@ function Checkboxes({
   );
 }
 
-export function Planner({ initial }: { initial: PublicState }) {
+export function Planner({
+  groupId,
+  isOrganizer,
+  initial,
+}: {
+  groupId: string;
+  isOrganizer: boolean;
+  initial: PublicState;
+}) {
   const [state, setState] = useState(initial);
   const [error, setError] = useState("");
   const [cost, setCost] = useState(emptyCost);
@@ -82,8 +91,8 @@ export function Planner({ initial }: { initial: PublicState }) {
     event.preventDefault();
     const result =
       editing === undefined
-        ? await addCostItemAction(cost)
-        : await editCostItemAction(editing, cost);
+        ? await addCostItemAction(groupId, cost)
+        : await editCostItemAction(groupId, editing, cost);
     if (!result.ok) {
       setCostError(result.error);
       return;
@@ -95,7 +104,7 @@ export function Planner({ initial }: { initial: PublicState }) {
   }
 
   async function onRemoveCost(id: number) {
-    const result = await removeCostItemAction(id);
+    const result = await removeCostItemAction(groupId, id);
     if (!result.ok) {
       setCostError(result.error);
       return;
@@ -108,13 +117,25 @@ export function Planner({ initial }: { initial: PublicState }) {
     }
   }
 
+  async function onOrganizerAction(
+    action: (groupId: string) => Promise<ActionResult>,
+  ) {
+    const result = await action(groupId);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setState(result.state);
+    setError("");
+  }
+
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
     const strings = (key: string) =>
       data.getAll(key).filter((v): v is string => typeof v === "string");
-    const result = await addFriendAction({
+    const result = await addFriendAction(groupId, {
       name: String(data.get("name") ?? ""),
       budget: String(data.get("budget") ?? ""),
       weekends: strings("weekends"),
@@ -206,28 +227,24 @@ export function Planner({ initial }: { initial: PublicState }) {
             Add friend
           </button>
         </form>
-        <p className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={`${buttonClass} ${secondaryClass}`}
-            onClick={async () => {
-              setState(await loadSampleGroupAction());
-              setError("");
-            }}
-          >
-            Load sample group
-          </button>{" "}
-          <button
-            type="button"
-            className={`${buttonClass} ${secondaryClass}`}
-            onClick={async () => {
-              setState(await clearGroupAction());
-              setError("");
-            }}
-          >
-            Clear group
-          </button>
-        </p>
+        {isOrganizer && (
+          <p className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={`${buttonClass} ${secondaryClass}`}
+              onClick={() => onOrganizerAction(loadSampleGroupAction)}
+            >
+              Load sample group
+            </button>{" "}
+            <button
+              type="button"
+              className={`${buttonClass} ${secondaryClass}`}
+              onClick={() => onOrganizerAction(clearGroupAction)}
+            >
+              Clear group
+            </button>
+          </p>
+        )}
       </section>
 
       <section className="space-y-4">

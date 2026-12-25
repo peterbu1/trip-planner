@@ -48,6 +48,13 @@ simulated friends.
   `src/public-state.ts`, never budgets or must-haves. Without `DATABASE_URL`
   it uses PGlite in `.data/` (git-ignored; `PGLITE_DATA_DIR` changes it).
   Tests use an in-memory database. The CLI stays database-free.
+- Groups: a group owns one trip, and a user can be in many groups.
+  `src/server/groups.ts` holds groups, members, invite links (only a token
+  hash is stored), the member cap and removal. Each function takes the user id
+  and checks membership or the organizer role itself; a group the user is not
+  in looks like one that does not exist. Pages are `/` (your groups),
+  `/groups/[id]` and `/join/[token]`. `src/next-path.ts` checks the `next`
+  return path on sign-in. Deleting the organizer deletes the group.
 
 ## Rules
 

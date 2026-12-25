@@ -68,12 +68,58 @@ export const verification = pgTable("verification", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
-export const trips = pgTable("trips", {
-  id: serial("id").primaryKey(),
-  // Deleting the user deletes the trip, and through it everything under it.
-  userId: text("user_id")
+// A group is a set of friends planning together. It owns one trip.
+export const groups = pgTable("groups", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  // Deleting the organizer deletes the group, and through it the trip.
+  organizerId: text("organizer_id")
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
+  // Null means no limit on members.
+  memberCap: integer("member_cap"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+// The organizer is a member too. Removing a user removes their memberships.
+export const groupMembers = pgTable(
+  "group_members",
+  {
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    joinedAt: timestamp("joined_at").notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.groupId, table.userId] })],
+);
+
+// Only a hash of the link's token is stored, so the database cannot give a
+// link back.
+export const groupInvites = pgTable("group_invites", {
+  id: text("id").primaryKey(),
+  groupId: text("group_id")
+    .notNull()
+    .references(() => groups.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  createdBy: text("created_by")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at").notNull(),
+  revokedAt: timestamp("revoked_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const trips = pgTable("trips", {
+  id: serial("id").primaryKey(),
+  // One trip per group. Deleting the group deletes the trip, and through it
+  // everything under it.
+  groupId: text("group_id")
+    .notNull()
+    .unique()
+    .references(() => groups.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   destination: text("destination").notNull(),
   styles: text("styles").array().notNull().default([]),
@@ -86,6 +132,9 @@ export const friends = pgTable("friends", {
     .notNull()
     .references(() => trips.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
+  // Who entered this friend. Removing that member removes the entry. Null for
+  // the sample group.
+  addedBy: text("added_by").references(() => user.id, { onDelete: "cascade" }),
   maxBudget: doublePrecision("max_budget").notNull(),
   availableWeekends: text("available_weekends").array().notNull(),
   mustHaves: text("must_haves").array().notNull(),
