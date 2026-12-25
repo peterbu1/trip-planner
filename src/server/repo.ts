@@ -33,6 +33,7 @@ import type {
   TravelEstimate,
   Unconfirmed,
 } from "../types.ts";
+import { aiPublicStatus } from "./ai/status.ts";
 import type { Db } from "./db.ts";
 import {
   costItems,
@@ -119,6 +120,9 @@ export interface TripOption {
   createdBy: string | null;
   // The suggester's display name, or null when they are gone.
   suggestedBy: string | null;
+  // Made by the AI suggestion feature.
+  aiGenerated: boolean;
+  pitch: string | null;
 }
 
 export interface OptionValues {
@@ -126,6 +130,8 @@ export interface OptionValues {
   startDate: string | null;
   endDate: string | null;
   styles: string[];
+  aiGenerated?: boolean;
+  pitch?: string | null;
 }
 
 async function optionRows(
@@ -142,6 +148,8 @@ async function optionRows(
       styles: tripOptions.styles,
       createdBy: tripOptions.createdBy,
       suggestedBy: user.name,
+      aiGenerated: tripOptions.aiGenerated,
+      pitch: tripOptions.pitch,
     })
     .from(tripOptions)
     .leftJoin(user, eq(user.id, tripOptions.createdBy))
@@ -240,49 +248,57 @@ export async function removeOption(
 export type Owned = "option" | "stay" | "cost" | "travel";
 
 // Who added a row on this trip. Undefined when the row is not on this trip.
-// The caller decides whether the signed-in user may change it.
+// `ai` is true for a row the AI feature made (no author, under an AI option):
+// any member may change it. The caller decides whether the signed-in user may
+// change the row.
 export async function findOwner(
   db: Db,
   tripId: number,
   kind: Owned,
   id: number,
-): Promise<{ createdBy: string | null } | undefined> {
+): Promise<{ createdBy: string | null; ai: boolean } | undefined> {
   if (!Number.isInteger(id)) return undefined;
-  const mine = db
-    .select({ id: tripOptions.id })
-    .from(tripOptions)
-    .where(eq(tripOptions.tripId, tripId));
+  const onTrip = eq(tripOptions.tripId, tripId);
   const pick = async () => {
     switch (kind) {
       case "option":
         return db
-          .select({ createdBy: tripOptions.createdBy })
+          .select({
+            createdBy: tripOptions.createdBy,
+            ai: tripOptions.aiGenerated,
+          })
           .from(tripOptions)
-          .where(and(eq(tripOptions.id, id), eq(tripOptions.tripId, tripId)));
+          .where(and(eq(tripOptions.id, id), onTrip));
       case "stay":
         return db
-          .select({ createdBy: stays.createdBy })
+          .select({ createdBy: stays.createdBy, ai: tripOptions.aiGenerated })
           .from(stays)
-          .where(and(eq(stays.id, id), inArray(stays.optionId, mine)));
+          .innerJoin(tripOptions, eq(tripOptions.id, stays.optionId))
+          .where(and(eq(stays.id, id), onTrip));
       case "cost":
         return db
-          .select({ createdBy: costItems.createdBy })
+          .select({
+            createdBy: costItems.createdBy,
+            ai: tripOptions.aiGenerated,
+          })
           .from(costItems)
-          .where(and(eq(costItems.id, id), inArray(costItems.optionId, mine)));
+          .innerJoin(tripOptions, eq(tripOptions.id, costItems.optionId))
+          .where(and(eq(costItems.id, id), onTrip));
       case "travel":
         return db
-          .select({ createdBy: travelEstimates.createdBy })
+          .select({
+            createdBy: travelEstimates.createdBy,
+            ai: tripOptions.aiGenerated,
+          })
           .from(travelEstimates)
-          .where(
-            and(
-              eq(travelEstimates.id, id),
-              inArray(travelEstimates.optionId, mine),
-            ),
-          );
+          .innerJoin(tripOptions, eq(tripOptions.id, travelEstimates.optionId))
+          .where(and(eq(travelEstimates.id, id), onTrip));
     }
   };
   const [row] = await pick();
-  return row;
+  return (
+    row && { createdBy: row.createdBy, ai: row.ai && row.createdBy === null }
+  );
 }
 
 // ---- Stays ---------------------------------------------------------------
@@ -346,7 +362,7 @@ export async function listStays(db: Db, tripId: number): Promise<Stay[]> {
   return rows.map((r) => toStay(r.stay));
 }
 
-function stayValues(stay: NewStay) {
+export function stayValues(stay: NewStay) {
   return {
     name: stay.name,
     kind: stay.kind,
@@ -886,9 +902,18 @@ export interface Viewer {
   isOrganizer: boolean;
 }
 
-const canChange = (viewer: Viewer | undefined, createdBy: string | null) =>
+// `ai` rows (made by the suggestion feature) can be changed by any member.
+const canChange = (
+  viewer: Viewer | undefined,
+  createdBy: string | null,
+  ai = false,
+) =>
   viewer !== undefined &&
-  (viewer.isOrganizer || (createdBy !== null && createdBy === viewer.userId));
+  (viewer.isOrganizer ||
+    (createdBy === null && ai) ||
+    (createdBy !== null && createdBy === viewer.userId));
+
+export const aiSuggestedBy = "AI suggestion";
 
 export const noTravelLabel = "Travel not included";
 export const travelLabel =
@@ -911,6 +936,7 @@ function travelNote(
 function publicStay(
   row: typeof stays.$inferSelect,
   viewer: Viewer | undefined,
+  ai: boolean,
 ): PublicStay {
   const estimate = row.kind === "estimate";
   return {
@@ -923,7 +949,7 @@ function publicStay(
     link: safeLink(row.link) ?? null,
     beds: row.beds,
     amenities: row.amenities,
-    canEdit: canChange(viewer, row.createdBy),
+    canEdit: canChange(viewer, row.createdBy, ai),
   };
 }
 
@@ -947,6 +973,7 @@ export async function publicState(
     voting,
     board,
     mineVote,
+    aiSuggestions,
   ] = await Promise.all([
     listFriends(db, trip.id),
     listOptions(db, trip.id),
@@ -967,6 +994,7 @@ export async function publicState(
     votingState(db, trip.id),
     listMessages(db, trip.id, trip.groupId),
     viewer ? myVote(db, trip.id, viewer.userId) : Promise.resolve(null),
+    aiPublicStatus(db, viewer?.userId),
   ]);
   const defaultCity = city[0]?.defaultCity ?? "";
 
@@ -1009,9 +1037,13 @@ export async function publicState(
       startDate: option.startDate,
       endDate: option.endDate,
       styles: option.styles,
-      suggestedBy: option.suggestedBy ?? "A former member",
-      canEdit: canChange(viewer, option.createdBy),
-      stays: rows.map((row) => publicStay(row, viewer)),
+      suggestedBy: option.aiGenerated
+        ? aiSuggestedBy
+        : (option.suggestedBy ?? "A former member"),
+      aiGenerated: option.aiGenerated,
+      pitch: option.pitch,
+      canEdit: canChange(viewer, option.createdBy, option.aiGenerated),
+      stays: rows.map((row) => publicStay(row, viewer, option.aiGenerated)),
       costs: costs.map(
         (c): PublicCost => ({
           id: c.id,
@@ -1020,7 +1052,7 @@ export async function publicState(
           amount: c.amount,
           perPerson: c.perPerson,
           optional: c.optional,
-          canEdit: canChange(viewer, c.createdBy),
+          canEdit: canChange(viewer, c.createdBy, option.aiGenerated),
         }),
       ),
       // Listed per city as typed. Never says which one a friend uses.
@@ -1031,7 +1063,7 @@ export async function publicState(
           mode: t.mode,
           low: t.low,
           high: t.high,
-          canEdit: canChange(viewer, t.createdBy),
+          canEdit: canChange(viewer, t.createdBy, option.aiGenerated),
         }),
       ),
       travelNote: travelNote(estimates, defaultCity),
@@ -1058,6 +1090,7 @@ export async function publicState(
     options: publicOptions,
     amenities,
     unlinked,
+    aiSuggestions,
     voting: {
       open: voting.open,
       tiedOptionIds: voting.tiedOptionIds,

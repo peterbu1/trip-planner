@@ -121,6 +121,18 @@ simulated friends.
   to the page (`memberGroupForInvite`); everyone else still presses "Join
   group", so nothing joins on page load.
 
+- AI suggestions (`src/server/ai/`, `docs/ai-suggestions.md`): any member
+  asks for three destinations for typed dates; the server calls Gemini with
+  plain `fetch` (`gemini.ts`, the only file that makes a request, pinned by
+  `no-fetch.test.ts`) behind `SuggestionProvider`. The model gets only dates,
+  deduplicated starting cities and interests, never names, budgets,
+  must-haves, ruled-out places or messages. `checkSuggestion` validates the
+  output in plain code; rows are saved as estimates with `ai_generated`, no
+  author, and any member may change them (`findOwner`'s `ai`). Limits
+  (`ai_usage` rows) apply only in production; the off switch, key and timeout
+  always apply. The first request needs an "I'm 18 or older" confirmation.
+  Tests use a fake provider; `AI_SUGGESTIONS_FAKE=1` (never in production) is
+  for browser tests.
 - Hosting: `docs/hosting.md` compares hosts and databases and has the owner's
   setup checklist (Vercel Hobby, Neon free). Production secrets live only in
   the host's settings. `productionProblems` (`src/server/auth-config.ts`)
