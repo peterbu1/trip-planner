@@ -433,6 +433,34 @@ export async function setDefaultCity(
   return { ok: true };
 }
 
+// The group an invite link leads to, only when the user is already in it. It
+// changes nothing, and a bad, expired or revoked link gives undefined.
+export async function memberGroupForInvite(
+  db: Db,
+  userId: string,
+  token: string,
+  now: Date = new Date(),
+): Promise<string | undefined> {
+  const [row] = await db
+    .select({ groupId: groupInvites.groupId })
+    .from(groupInvites)
+    .innerJoin(
+      groupMembers,
+      and(
+        eq(groupMembers.groupId, groupInvites.groupId),
+        eq(groupMembers.userId, userId),
+      ),
+    )
+    .where(
+      and(
+        eq(groupInvites.tokenHash, hashToken(token)),
+        isNull(groupInvites.revokedAt),
+        gt(groupInvites.expiresAt, now),
+      ),
+    );
+  return row?.groupId;
+}
+
 // Removes the member and the friend entries they added. They lose access at
 // once, because every read checks membership. The organizer cannot be removed.
 export async function removeMember(

@@ -1,6 +1,13 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { MyDetails } from "../friend-input.ts";
 import { mergeLive } from "../merge-live.ts";
 import type { PublicState } from "../public-state.ts";
@@ -12,6 +19,7 @@ import {
   removeUnlinkedEntryAction,
   setDefaultCityAction,
 } from "../server/actions.ts";
+import { tripDateLabel } from "../trip-dates.ts";
 import { DetailsForm } from "./details-form.tsx";
 import { MessageBoard } from "./message-board.tsx";
 import { OptionsSection } from "./options.tsx";
@@ -26,7 +34,15 @@ export function Planner({
   defaultCity,
   mine,
   initial,
+  groupName,
+  memberNames,
+  children,
 }: {
+  groupName: string;
+  // Display names of the members only, not entries without a member.
+  memberNames: string[];
+  // Group admin, shown last.
+  children?: ReactNode;
   groupId: string;
   isOrganizer: boolean;
   defaultCity: string;
@@ -116,6 +132,39 @@ export function Planner({
 
   return (
     <div className="space-y-8">
+      <header className="space-y-2 rounded-xl bg-teal-700 p-5 text-white">
+        <p className="text-sm">
+          <Link href="/" className="underline">
+            All groups
+          </Link>
+        </p>
+        <h1 className="break-words text-3xl font-bold tracking-tight">
+          {groupName}
+        </h1>
+        <p data-testid="trip-dates" className="text-lg">
+          {tripDateLabel(options, state.voting)}
+        </p>
+        <p data-testid="trip-members">
+          <span className="font-semibold">Who is in:</span>{" "}
+          {memberNames.join(", ")}
+        </p>
+      </header>
+
+      <OptionsSection groupId={groupId} state={state} onState={setState} />
+
+      <VotingSection
+        groupId={groupId}
+        isOrganizer={isOrganizer}
+        state={state}
+        onState={setState}
+      />
+
+      <MessageBoard
+        groupId={groupId}
+        messages={state.messages}
+        onState={setState}
+      />
+
       <section className="space-y-4">
         <h2 className="text-xl font-semibold">Your details</h2>
         <p>
@@ -181,21 +230,6 @@ export function Planner({
         )}
       </section>
 
-      <OptionsSection groupId={groupId} state={state} onState={setState} />
-
-      <VotingSection
-        groupId={groupId}
-        isOrganizer={isOrganizer}
-        state={state}
-        onState={setState}
-      />
-
-      <MessageBoard
-        groupId={groupId}
-        messages={state.messages}
-        onState={setState}
-      />
-
       <section className="space-y-2">
         <h2 className="text-xl font-semibold">Group ({friendNames.length})</h2>
         <ul aria-label="Friends" className="list-inside list-disc">
@@ -233,6 +267,8 @@ export function Planner({
           </>
         )}
       </section>
+
+      {children}
     </div>
   );
 }

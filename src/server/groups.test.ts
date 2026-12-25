@@ -14,6 +14,7 @@ import {
   listGroups,
   listInvites,
   listMembers,
+  memberGroupForInvite,
   notFoundMessage,
   organizerOnlyMessage,
   removeMember,
@@ -179,6 +180,20 @@ describe("invite links", () => {
       ok: true,
       groupId: group,
     });
+    expect(await memberIds()).toEqual(["ann", "org"]);
+  });
+
+  it("finds the group for a link only for an existing member", async () => {
+    const { token, id } = await link();
+    expect(await memberGroupForInvite(db, "ann", token, now)).toBeUndefined();
+    await acceptInvite(db, "ann", token, now);
+    expect(await memberGroupForInvite(db, "ann", token, now)).toBe(group);
+    expect(await memberGroupForInvite(db, "ann", "bad", now)).toBeUndefined();
+    const after = new Date(later.getTime() + 1);
+    expect(await memberGroupForInvite(db, "ann", token, after)).toBeUndefined();
+    await revokeInvite(db, "org", group, id, now);
+    expect(await memberGroupForInvite(db, "ann", token, now)).toBeUndefined();
+    // Nothing was joined along the way.
     expect(await memberIds()).toEqual(["ann", "org"]);
   });
 

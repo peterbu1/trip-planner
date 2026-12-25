@@ -91,8 +91,10 @@ simulated friends.
   member, the organizer included, has one vote for one option and can change
   or withdraw it until the organizer closes voting. The group sees totals
   only (`PublicOption.votes`); each member sees their own vote
-  (`voting.myVoteOptionId`). `workable` is `plans.length > 0` and a boolean
-  only; a not workable option can still be voted for. Closing makes the
+  (`voting.myVoteOptionId`). `workable` is a boolean
+  only. An option is marked "Not workable" only when it has dates, at least
+  one stay and at least one friend's details, and no plan works; it can still
+  be voted for. Closing makes the
   leader the winner, or, on a tie, the organizer picks from the tied options.
   After close, votes are locked and options cannot be added or deleted
   (stays, costs and travel can still change). The organizer can reopen:
@@ -109,6 +111,15 @@ simulated friends.
   in looks like one that does not exist. Pages are `/` (your groups),
   `/groups/[id]` and `/join/[token]`. `src/next-path.ts` checks the `next`
   return path on sign-in. Deleting the organizer deletes the group.
+
+- Shared trip page: `/groups/[id]` is the one page friends use. Order: a
+  coloured header (name, dates, "Who is in" with members only), options,
+  voting, message board, then your details, the entries list, and organizer
+  tools and invites. The trip has no date field: the header shows the
+  winner's dates, else the span of all options (`src/trip-dates.ts`), else
+  "Dates not set". Opening an invite link as an existing member goes straight
+  to the page (`memberGroupForInvite`); everyone else still presses "Join
+  group", so nothing joins on page load.
 
 ## Rules
 
