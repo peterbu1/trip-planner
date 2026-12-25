@@ -40,9 +40,10 @@ Two ways to sign in, each used only when its variables are set (see
   never printed.
 
 Other secrets: `BETTER_AUTH_SECRET` (random, 32+ characters, required in
-production) and `BETTER_AUTH_URL` (locally `http://localhost:3000`). The
-hosting ticket decides the production values. Running costs nothing beyond the
-database and hosting.
+production) and `BETTER_AUTH_URL` (locally `http://localhost:3000`). See
+`docs/hosting.md` for the production setup (Vercel and Neon, free plans) and
+the secrets list. The app refuses to start in production without a 32+
+character secret, an https `BETTER_AUTH_URL` and a `DATABASE_URL`.
 
 `npm run e2e` starts the dev server with `EXPOSE_DEV_LINKS=1`, so tests can
 read the emailed link from `/api/dev/last-link`. That route answers 404 in a

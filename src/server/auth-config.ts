@@ -38,3 +38,29 @@ export function authProviders(env: Env = process.env): AuthProviders {
 export function devLinksExposed(env: Env = process.env): boolean {
   return env.NODE_ENV !== "production" && env.EXPOSE_DEV_LINKS === "1";
 }
+
+// Problems that make a production start unsafe. Development and tests are
+// permissive. Each message names the variable, never its value.
+export function productionProblems(env: Env): string[] {
+  if (env.NODE_ENV !== "production") return [];
+  const problems: string[] = [];
+  if ((env.BETTER_AUTH_SECRET ?? "").length < 32) {
+    problems.push("BETTER_AUTH_SECRET must be set to 32 or more characters");
+  }
+  if (!env.DATABASE_URL) {
+    problems.push(
+      "DATABASE_URL must be set (a host's disk is temporary, so PGlite would lose data)",
+    );
+  }
+  if (!(env.BETTER_AUTH_URL ?? "").startsWith("https://")) {
+    problems.push("BETTER_AUTH_URL must be the public https address");
+  }
+  return problems;
+}
+
+export function assertProductionEnv(env: Env = process.env): void {
+  const problems = productionProblems(env);
+  if (problems.length > 0) {
+    throw new Error(`Unsafe production settings: ${problems.join("; ")}`);
+  }
+}

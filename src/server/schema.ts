@@ -18,6 +18,9 @@ import type { CostCategory } from "../types.ts";
 export type { CostCategory };
 export { costCategories };
 
+// The privacy notice (src/app/privacy/page.tsx) lists what these tables
+// store. Update it when you add personal data.
+//
 // The four tables below are the ones Better Auth expects. We store no
 // passwords: sign-in is by Google or an emailed link.
 export const user = pgTable("user", {

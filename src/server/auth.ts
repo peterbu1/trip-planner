@@ -3,14 +3,19 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins";
-import { authProviders, googleEnabled } from "./auth-config.ts";
+import {
+  assertProductionEnv,
+  authProviders,
+  googleEnabled,
+} from "./auth-config.ts";
 import { getDb } from "./db.ts";
 import { sendSignInLink } from "./email.ts";
 import * as schema from "./schema.ts";
 
 async function createAuth() {
-  const db = await getDb();
   const env = process.env;
+  assertProductionEnv(env);
+  const db = await getDb();
   const providers = authProviders(env);
   const dev = env.NODE_ENV !== "production";
   return betterAuth({

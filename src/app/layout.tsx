@@ -37,6 +37,11 @@ export default async function RootLayout({
             </header>
           ) : null}
           {children}
+          <footer className="mt-12 border-t border-slate-200 pt-4 text-sm text-slate-600">
+            <Link href="/privacy" className="underline">
+              Privacy
+            </Link>
+          </footer>
         </div>
       </body>
     </html>

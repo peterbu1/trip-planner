@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { safeNextPath } from "../../next-path.ts";
 import { authProviders } from "../../server/auth-config.ts";
@@ -30,6 +31,13 @@ export default async function SignInPage({
           Sign-in is not set up on this server.
         </p>
       )}
+      <p className="text-sm text-slate-600">
+        What we store, and how to delete it:{" "}
+        <Link href="/privacy" className="underline">
+          privacy notice
+        </Link>
+        .
+      </p>
     </main>
   );
 }
