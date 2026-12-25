@@ -75,7 +75,8 @@ export default function PrivacyPage() {
           is used to improve Google products and may be read by people. You must
           be 18 or older to use AI suggestions, and we ask you to confirm before
           your first request. Do not type anything private into interests or
-          cities.
+          cities. Suggestions list a fare from each starting city, so in a small
+          group others may be able to guess who starts where.
         </p>
       </section>
       <section className="space-y-2">

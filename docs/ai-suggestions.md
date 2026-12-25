@@ -22,8 +22,9 @@ mime_type: "application/json", schema}}`. This is the only place the server
   provider looks for the answer in `outputs[].text`, `output_text` and
   `candidates[].content.parts[].text`, and fails with a plain message if none
   holds JSON.
-- A timeout (20 s, `AI_TIMEOUT_MS`) aborts the call. A failed, timed-out or
-  unusable call is not counted against the limits.
+- A timeout (20 s, `AI_TIMEOUT_MS`) aborts the call. A call that fails with an error is not counted
+  against the limits. A timed-out or unusable answer is counted, because the
+  call may have used the free allowance.
 - The key is read from `GEMINI_API_KEY` at call time. It is never logged,
   stored or sent anywhere but Google's header. The prompt is not logged.
 - Off switch: `AI_SUGGESTIONS_ENABLED=false`. With no key, or off, the page

@@ -58,7 +58,7 @@ export const timeoutMessage =
 export const failedMessage =
   "The suggestion service failed. Try again later. It has not been counted against your limit.";
 export const nothingUsableMessage =
-  "The suggestions could not be used. Try again. It has not been counted against your limit.";
+  "The suggestions could not be used. Try again.";
 export const adultMessage =
   "Confirm that you are 18 or older to use AI suggestions.";
 export const datesMessage = "Enter a start date and an end date.";
@@ -243,6 +243,10 @@ export function checkSuggestion(
     if (!parsed.ok) return undefined;
     travel.set(cityKey(city), parsed.value);
   }
+
+  // Every sent city needs a fare. Without one the option would look cheaper
+  // than it is for anyone starting there.
+  if (travel.size < wanted.size) return undefined;
 
   const costs: NewCostItem[] = [];
   for (const [label, category, range] of [
@@ -489,7 +493,11 @@ export async function requestSuggestions(
     try {
       answer = await callWithTimeout(provider, request, settings.timeoutMs);
     } catch (error) {
-      await refund(db, reserved.id);
+      // A timed-out call may still have reached Google, so it stays counted.
+      const timedOut =
+        error instanceof SuggestionServiceError &&
+        error.message === timeoutMessage;
+      if (!timedOut) await refund(db, reserved.id);
       return {
         ok: false,
         error:
@@ -504,7 +512,7 @@ export async function requestSuggestions(
       existing.map((o) => o.destination),
     );
     if (valid.length === 0) {
-      await refund(db, reserved.id);
+      // The call was made, so it counts. This stops endless retries.
       return { ok: false, error: nothingUsableMessage };
     }
     const saved = await save(db, trip, valid);

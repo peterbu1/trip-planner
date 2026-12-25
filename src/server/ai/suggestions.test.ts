@@ -291,22 +291,37 @@ describe("saving suggestions", () => {
           travel: [
             { city: "Atlantis", mode: "fly", low: 1, high: 2 },
             { city: "Boston", mode: "drive", low: 40, high: 90 },
+            { city: "Denver", mode: "fly", low: 200, high: 400 },
+            { city: "Philadelphia", mode: "fly", low: 150, high: 300 },
           ],
         }),
       ],
     };
     await ask(fake(answer).provider);
     const rows = await connection.db.select().from(travelEstimates);
-    expect(rows.map((r) => r.city)).toEqual(["Boston"]);
+    expect(rows.map((r) => r.city).sort()).toEqual([
+      "Boston",
+      "Denver",
+      "Philadelphia",
+    ]);
   });
 
-  it("fails, and does not count the request, when nothing is usable", async () => {
+  it("drops a suggestion that has no fare for a sent city", async () => {
+    const short = good("Lisbon", {
+      travel: [{ city: "Boston", mode: "drive", low: 40, high: 90 }],
+    });
+    expect(
+      await ask(fake({ suggestions: [short, good("Kyoto")] }).provider),
+    ).toMatchObject({ ok: true, added: 1, dropped: 1 });
+  });
+
+  it("fails, but counts the request, when nothing is usable", async () => {
     const answer = { suggestions: [good("Bad", { stay: "free" })] };
     expect(await ask(fake(answer).provider, production)).toEqual({
       ok: false,
       error: nothingUsableMessage,
     });
-    expect(await connection.db.select().from(aiUsage)).toHaveLength(0);
+    expect(await connection.db.select().from(aiUsage)).toHaveLength(1);
     for (const junk of [null, 5, "x", {}, { suggestions: "no" }]) {
       expect(await ask(fake(junk).provider)).toEqual({
         ok: false,
@@ -532,7 +547,7 @@ describe("limits", () => {
 });
 
 describe("the timeout", () => {
-  it("stops waiting, aborts the call and does not count it", async () => {
+  it("stops waiting, aborts the call and still counts it", async () => {
     let aborted = false;
     const slow: SuggestionProvider = {
       suggest: (_input, signal) =>
@@ -548,7 +563,7 @@ describe("the timeout", () => {
       error: timeoutMessage,
     });
     expect(aborted).toBe(true);
-    expect(await connection.db.select().from(aiUsage)).toHaveLength(0);
+    expect(await connection.db.select().from(aiUsage)).toHaveLength(1);
   });
 });
 
