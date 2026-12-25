@@ -59,6 +59,7 @@ export const stays: Stay[] = [
   {
     name: "Lake House",
     weekend: "June 12",
+    date: "2027-06-12",
     totalPrice: 2100,
     beds: 12,
     amenities: ["parking", "hot tub"],
@@ -66,6 +67,7 @@ export const stays: Stay[] = [
   {
     name: "Ridge Cabin",
     weekend: "June 12",
+    date: "2027-06-12",
     totalPrice: 1800,
     beds: 14,
     amenities: ["parking", "game room"],
@@ -73,6 +75,7 @@ export const stays: Stay[] = [
   {
     name: "Big Lodge",
     weekend: "June 12",
+    date: "2027-06-12",
     totalPrice: 3600,
     beds: 16,
     amenities: ["parking", "hot tub", "game room"],
@@ -80,6 +83,7 @@ export const stays: Stay[] = [
   {
     name: "Creek Cottage",
     weekend: "June 19",
+    date: "2027-06-19",
     totalPrice: 1500,
     beds: 12,
     amenities: ["parking", "hot tub", "game room"],

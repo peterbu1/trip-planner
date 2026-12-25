@@ -1,12 +1,14 @@
 "use server";
 
 import "server-only";
+import { eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { parseCostInput, type RawCostItem } from "../cost-input.ts";
 import {
-  parseFriendInput,
-  type RawFriend,
+  type MyDetails,
+  parseDetailsInput,
+  type RawDetails,
   stayOptions,
 } from "../friend-input.ts";
 import type { PublicState } from "../public-state.ts";
@@ -26,22 +28,26 @@ import {
   organizerOnlyMessage,
   removeMember,
   revokeInvite,
+  setDefaultCity,
   setMemberCap,
 } from "./groups.ts";
 import {
   addCostItem,
-  addFriend,
   deleteUser,
   ensureTrip,
+  getMyDetails,
   listCostItems,
   listStays,
   loadSampleGroup,
   publicState,
-  removeAllFriends,
   removeCostItem,
+  removeUnlinkedFriend,
+  removeUnlinkedFriends,
   type Trip,
   updateCostItem,
+  upsertMyDetails,
 } from "./repo.ts";
+import { user as userTable } from "./schema.ts";
 import { requireUser, type SessionUser, signInPath } from "./session.ts";
 
 export type ActionResult =
@@ -80,22 +86,67 @@ export async function loadState(
   return access && publicState(access.db, access.trip);
 }
 
-export async function addFriendAction(
+// Saves the signed-in member's own details. There is no friend or member id to
+// pass, so a call can only ever reach the caller's own entry. The name is the
+// member's display name, never typed in.
+export async function saveMyDetailsAction(
   groupId: string,
-  raw: RawFriend,
+  raw: RawDetails,
 ): Promise<ActionResult> {
   const access = await memberAccess(groupId);
   if (!access) return notFound;
   const { db, trip, user } = access;
+  if (typeof raw !== "object" || raw === null) {
+    return { ok: false, error: "Check your details and try again." };
+  }
   const items = await listCostItems(db, trip.id);
-  const parsed = parseFriendInput(raw, {
+  const parsed = parseDetailsInput(raw, {
     ...stayOptions(await listStays(db, trip.id)),
     // Only this trip's optional items can be opted into.
     optionalItemIds: items.filter((i) => i.optional).map((i) => i.id),
   });
   if (!parsed.ok) return { ok: false, error: parsed.error };
-  await addFriend(db, trip.id, parsed.friend, user.id);
+  const [row] = await db
+    .select({ name: userTable.name })
+    .from(userTable)
+    .where(eq(userTable.id, user.id));
+  const name = (row?.name ?? user.name).trim() || "Member";
+  await upsertMyDetails(db, trip.id, user.id, name, parsed.details);
   return { ok: true, state: await publicState(db, trip) };
+}
+
+// The caller's own details, or undefined if they have none yet or are not in
+// the group. Nobody else's details can be asked for.
+export async function loadMyDetailsAction(
+  groupId: string,
+): Promise<MyDetails | undefined> {
+  const access = await memberAccess(groupId);
+  if (!access) return undefined;
+  return getMyDetails(access.db, access.trip.id, access.user.id);
+}
+
+// Organizer only. Members' own cities stay private and are not touched.
+export async function setDefaultCityAction(
+  groupId: string,
+  city: string,
+): Promise<SimpleResult> {
+  const user = await requireUser();
+  const db = await getDb();
+  return setDefaultCity(db, user.id, String(groupId), city);
+}
+
+// Organizer only. Only an entry with no member can be deleted this way.
+export async function removeUnlinkedEntryAction(
+  groupId: string,
+  id: number,
+): Promise<ActionResult> {
+  const access = await memberAccess(groupId);
+  if (!access) return notFound;
+  if (!access.isOrganizer) return organizerOnly;
+  if (!(await removeUnlinkedFriend(access.db, access.trip.id, Number(id)))) {
+    return { ok: false, error: "That entry is not on this trip." };
+  }
+  return { ok: true, state: await publicState(access.db, access.trip) };
 }
 
 export async function addCostItemAction(
@@ -154,7 +205,7 @@ export async function clearGroupAction(groupId: string): Promise<ActionResult> {
   const access = await memberAccess(groupId);
   if (!access) return notFound;
   if (!access.isOrganizer) return organizerOnly;
-  await removeAllFriends(access.db, access.trip.id);
+  await removeUnlinkedFriends(access.db, access.trip.id);
   return { ok: true, state: await publicState(access.db, access.trip) };
 }
 

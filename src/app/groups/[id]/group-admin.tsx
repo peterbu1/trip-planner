@@ -20,6 +20,7 @@ export interface MemberName {
   id?: string;
   name: string;
   isOrganizer: boolean;
+  filledIn: boolean;
 }
 
 export interface InviteRow {
@@ -101,6 +102,9 @@ export function GroupAdmin({
               <span>
                 {member.name || "Unnamed"}
                 {member.isOrganizer ? " (organizer)" : ""}
+              </span>
+              <span className="text-sm text-slate-700">
+                {member.filledIn ? "Details filled in" : "Details not yet"}
               </span>
               {isOrganizer && member.id && !member.isOrganizer ? (
                 <button

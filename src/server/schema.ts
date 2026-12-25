@@ -9,6 +9,7 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { costCategories } from "../cost.ts";
 import type { CostCategory } from "../types.ts";
@@ -78,6 +79,8 @@ export const groups = pgTable("groups", {
     .references(() => user.id, { onDelete: "cascade" }),
   // Null means no limit on members.
   memberCap: integer("member_cap"),
+  // Where members start from unless they set their own. Everyone may see it.
+  defaultCity: text("default_city").notNull().default("Philadelphia"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -126,20 +129,34 @@ export const trips = pgTable("trips", {
 });
 
 // Holds each friend's private limits. Only server code may read this table.
-export const friends = pgTable("friends", {
-  id: serial("id").primaryKey(),
-  tripId: integer("trip_id")
-    .notNull()
-    .references(() => trips.id, { onDelete: "cascade" }),
-  name: text("name").notNull(),
-  // Who entered this friend. Removing that member removes the entry. Null for
-  // the sample group.
-  addedBy: text("added_by").references(() => user.id, { onDelete: "cascade" }),
-  maxBudget: doublePrecision("max_budget").notNull(),
-  availableWeekends: text("available_weekends").array().notNull(),
-  mustHaves: text("must_haves").array().notNull(),
-  niceToHaves: text("nice_to_haves").array().notNull(),
-});
+export const friends = pgTable(
+  "friends",
+  {
+    id: serial("id").primaryKey(),
+    tripId: integer("trip_id")
+      .notNull()
+      .references(() => trips.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    // Who entered this friend. Removing that member removes the entry. Null for
+    // the sample group.
+    addedBy: text("added_by").references(() => user.id, {
+      onDelete: "cascade",
+    }),
+    maxBudget: doublePrecision("max_budget").notNull(),
+    availableWeekends: text("available_weekends").array().notNull(),
+    mustHaves: text("must_haves").array().notNull(),
+    niceToHaves: text("nice_to_haves").array().notNull(),
+    // Each is "start/end", both ISO dates, both ends included.
+    dateRanges: text("date_ranges").array().notNull().default([]),
+    interests: text("interests").array().notNull().default([]),
+    ruledOutPlaces: text("ruled_out_places").array().notNull().default([]),
+    startingCity: text("starting_city"),
+  },
+  // A member has one entry per trip. Entries with no member can be many.
+  (table) => [
+    uniqueIndex("friends_trip_member_unique").on(table.tripId, table.addedBy),
+  ],
+);
 
 export const stays = pgTable("stays", {
   id: serial("id").primaryKey(),
@@ -148,6 +165,7 @@ export const stays = pgTable("stays", {
     .references(() => trips.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   weekend: text("weekend").notNull(),
+  date: text("date"),
   totalPrice: doublePrecision("total_price").notNull(),
   beds: integer("beds").notNull(),
   amenities: text("amenities").array().notNull(),

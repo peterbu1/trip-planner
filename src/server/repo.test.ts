@@ -15,7 +15,7 @@ import {
   listTrips,
   loadSampleGroup,
   publicState,
-  removeAllFriends,
+  removeUnlinkedFriends,
 } from "./repo.ts";
 import { insertGroup, insertUser } from "./test-support.ts";
 
@@ -99,8 +99,17 @@ describe("friends and stays", () => {
       name: "a",
       destination: "b",
     });
+    await addStays(connection.db, trip.id, [{ ...cabin, date: "2027-06-12" }]);
     await addFriend(connection.db, trip.id, robin);
-    expect(await listFriends(connection.db, trip.id)).toEqual([robin]);
+    // Weekend names become ranges on the matching stay's date.
+    expect(await listFriends(connection.db, trip.id)).toEqual([
+      {
+        ...robin,
+        dateRanges: [{ start: "2027-06-12", end: "2027-06-12" }],
+        interests: [],
+        ruledOutPlaces: [],
+      },
+    ]);
   });
 
   it("round-trips stays", async () => {
@@ -125,8 +134,8 @@ describe("friends and stays", () => {
     await addStays(connection.db, one.id, [cabin]);
     expect(await listFriends(connection.db, two.id)).toEqual([]);
     expect(await listStays(connection.db, two.id)).toEqual([]);
-    await removeAllFriends(connection.db, two.id);
-    expect(await listFriends(connection.db, one.id)).toEqual([robin]);
+    await removeUnlinkedFriends(connection.db, two.id);
+    expect(await listFriends(connection.db, one.id)).toHaveLength(1);
   });
 
   it("creates only one trip when first requests arrive together", async () => {
@@ -142,8 +151,20 @@ describe("friends and stays", () => {
     const trip = await ensureTrip(connection.db, groupId);
     await addFriend(connection.db, trip.id, robin);
     await loadSampleGroup(connection.db, trip.id);
-    expect(await listFriends(connection.db, trip.id)).toEqual(sampleFriends);
-    await removeAllFriends(connection.db, trip.id);
+    expect(await listFriends(connection.db, trip.id)).toEqual(
+      sampleFriends.map((f) => ({
+        ...f,
+        dateRanges: sampleStays
+          .filter((s) => f.availableWeekends.includes(s.weekend))
+          .map((s) => s.date as string)
+          .filter((d, i, all) => all.indexOf(d) === i)
+          .sort()
+          .map((d) => ({ start: d, end: d })),
+        interests: [],
+        ruledOutPlaces: [],
+      })),
+    );
+    await removeUnlinkedFriends(connection.db, trip.id);
     expect(await listFriends(connection.db, trip.id)).toEqual([]);
   });
 });

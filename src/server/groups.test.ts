@@ -120,8 +120,8 @@ describe("who can see a group", () => {
     await acceptInvite(db, "ann", token, now);
     const asMember = await listMembers(db, "ann", group);
     expect(asMember).toEqual([
-      { name: "User org", isOrganizer: true },
-      { name: "User ann", isOrganizer: false },
+      { name: "User org", isOrganizer: true, filledIn: false },
+      { name: "User ann", isOrganizer: false, filledIn: false },
     ]);
     expect(JSON.stringify(asMember)).not.toContain("example.test");
     const asOrganizer = await listMembers(db, "org", group);

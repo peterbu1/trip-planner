@@ -7,7 +7,7 @@ import {
   type ModelClient,
 } from "./claude-agent.ts";
 import { costsFor } from "./cost.ts";
-import { parseFriendInput } from "./friend-input.ts";
+import { parseDetailsInput } from "./friend-input.ts";
 import { negotiate } from "./mediator.ts";
 import { createRng, generateGroup } from "./simulate-groups.ts";
 import { simulate } from "./simulation.ts";
@@ -195,21 +195,22 @@ describe("friend input with opt-ins", () => {
     optionalItemIds: [2],
   };
   const raw = {
-    name: "Robin",
     budget: "100",
-    weekends: ["June 12"],
+    dateRanges: [{ start: "2027-06-12", end: "2027-06-12" }],
     mustHaves: [],
     niceToHaves: [],
   };
 
   it("keeps known optional item ids", () => {
-    const parsed = parseFriendInput({ ...raw, optIns: [2, 2] }, options);
-    expect(parsed).toMatchObject({ ok: true, friend: { optIns: [2] } });
+    const parsed = parseDetailsInput({ ...raw, optIns: [2, 2] }, options);
+    expect(parsed).toMatchObject({ ok: true, details: { optIns: [2] } });
   });
 
   it("rejects ids that are not this trip's optional items", () => {
-    expect(parseFriendInput({ ...raw, optIns: [9] }, options).ok).toBe(false);
-    expect(parseFriendInput({ ...raw, optIns: [1.5] }, options).ok).toBe(false);
+    expect(parseDetailsInput({ ...raw, optIns: [9] }, options).ok).toBe(false);
+    expect(parseDetailsInput({ ...raw, optIns: [1.5] }, options).ok).toBe(
+      false,
+    );
   });
 });
 

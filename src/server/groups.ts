@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, asc, count, eq, gt, isNull } from "drizzle-orm";
+import { and, asc, count, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import {
   friends,
@@ -36,6 +36,8 @@ export interface GroupSummary {
 export interface GroupDetail extends GroupSummary {
   memberCap: number | null;
   memberCount: number;
+  // Everyone in the group may see this. Only the organizer changes it.
+  defaultCity: string;
 }
 
 export interface MemberName {
@@ -43,6 +45,8 @@ export interface MemberName {
   id?: string;
   name: string;
   isOrganizer: boolean;
+  // Whether they have saved a budget and a date range. Never what they saved.
+  filledIn: boolean;
 }
 
 export interface InviteSummary {
@@ -117,6 +121,7 @@ export async function getGroupForMember(
       name: groups.name,
       organizerId: groups.organizerId,
       memberCap: groups.memberCap,
+      defaultCity: groups.defaultCity,
     })
     .from(groupMembers)
     .innerJoin(groups, eq(groups.id, groupMembers.groupId))
@@ -134,6 +139,7 @@ export async function getGroupForMember(
     isOrganizer: row.organizerId === userId,
     memberCap: row.memberCap,
     memberCount: total,
+    defaultCity: row.defaultCity,
   };
 }
 
@@ -155,10 +161,23 @@ export async function listMembers(
     .select({ id: groups.organizerId })
     .from(groups)
     .where(eq(groups.id, groupId));
+  const filled = await db
+    .select({ userId: friends.addedBy })
+    .from(friends)
+    .innerJoin(trips, eq(trips.id, friends.tripId))
+    .where(
+      and(
+        eq(trips.groupId, groupId),
+        isNotNull(friends.addedBy),
+        sql`cardinality(${friends.dateRanges}) > 0`,
+      ),
+    );
+  const filledIds = new Set(filled.map((f) => f.userId));
   return rows.map((row) => ({
     ...(group.isOrganizer ? { id: row.id } : {}),
     name: row.name,
     isOrganizer: row.id === organizer?.id,
+    filledIn: filledIds.has(row.id),
   }));
 }
 
@@ -386,6 +405,31 @@ export async function setMemberCap(
       .where(eq(groups.id, groupId));
     return { ok: true as const };
   });
+}
+
+export const maxCityLength = 60;
+
+// Organizer only. Members' own cities are never touched.
+export async function setDefaultCity(
+  db: Db,
+  userId: string,
+  groupId: string,
+  city: string,
+): Promise<Result<object>> {
+  const refused = await organizerError(db, userId, groupId);
+  if (refused) return { ok: false, error: refused };
+  const clean = cleanName(typeof city === "string" ? city : "", maxCityLength);
+  if (!clean) {
+    return {
+      ok: false,
+      error: `Enter a city of up to ${maxCityLength} characters.`,
+    };
+  }
+  await db
+    .update(groups)
+    .set({ defaultCity: clean })
+    .where(eq(groups.id, groupId));
+  return { ok: true };
 }
 
 // Removes the member and the friend entries they added. They lose access at

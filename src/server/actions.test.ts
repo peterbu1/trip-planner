@@ -38,7 +38,10 @@ const {
   addCostItemAction,
   editCostItemAction,
   removeCostItemAction,
-  addFriendAction,
+  saveMyDetailsAction,
+  loadMyDetailsAction,
+  setDefaultCityAction,
+  removeUnlinkedEntryAction,
   clearGroupAction,
   createGroupAction,
   createInviteAction,
@@ -71,9 +74,8 @@ afterEach(async () => {
 });
 
 const raw = {
-  name: "Robin",
-  maxBudget: "100",
-  weekends: ["June 12"],
+  budget: "100",
+  dateRanges: [{ start: "2027-06-12", end: "2027-06-12" }],
   mustHaves: [],
   niceToHaves: [],
 };
@@ -87,7 +89,16 @@ async function inviteFor(groupId: string): Promise<string> {
 describe("signed out", () => {
   it("rejects every action and touches no data", async () => {
     await expect(loadState(groupA)).rejects.toBeInstanceOf(Redirected);
-    await expect(addFriendAction(groupA, raw as never)).rejects.toBeInstanceOf(
+    await expect(saveMyDetailsAction(groupA, raw)).rejects.toBeInstanceOf(
+      Redirected,
+    );
+    await expect(loadMyDetailsAction(groupA)).rejects.toBeInstanceOf(
+      Redirected,
+    );
+    await expect(setDefaultCityAction(groupA, "Boston")).rejects.toBeInstanceOf(
+      Redirected,
+    );
+    await expect(removeUnlinkedEntryAction(groupA, 1)).rejects.toBeInstanceOf(
       Redirected,
     );
     await expect(loadSampleGroupAction(groupA)).rejects.toBeInstanceOf(
@@ -213,18 +224,11 @@ describe("cost items", () => {
     )?.id as number;
 
     state.userId = "b";
-    const base = { ...raw, budget: "100" } as never;
-    // The same friend is fine without the foreign opt-in.
-    expect(
-      (await addFriendAction(groupB, { ...(base as object) } as never)).ok,
-    ).toBe(true);
-    await clearGroupAction(groupB);
-    const result = await addFriendAction(groupB, {
-      ...(base as object),
-      optIns: [id],
-    } as never);
+    // The same details are fine without the foreign opt-in.
+    expect((await saveMyDetailsAction(groupB, raw)).ok).toBe(true);
+    const result = await saveMyDetailsAction(groupB, { ...raw, optIns: [id] });
     expect(result).toEqual({ ok: false, error: "Pick extras from the list." });
-    expect((await loadState(groupB))?.friendNames).toEqual([]);
+    expect((await loadMyDetailsAction(groupB))?.optIns).toEqual([]);
   });
 
   it("stores opt-ins privately and never returns them or totals", async () => {
@@ -233,11 +237,11 @@ describe("cost items", () => {
     const id = (added.ok ? added.state.costItems : []).find(
       (i) => i.name === "Dinner",
     )?.id as number;
-    const result = await addFriendAction(groupA, {
+    const result = await saveMyDetailsAction(groupA, {
       ...raw,
       budget: "424242",
       optIns: [id],
-    } as never);
+    });
     expect(result.ok).toBe(true);
     const [trip] = await listTrips(connection.db, groupA);
     const [stored] = await listFriends(connection.db, trip.id);
@@ -262,9 +266,13 @@ describe("groups", () => {
 
   it("gives a non-member the same answer as for a missing group", async () => {
     state.userId = "c";
-    const real = await addFriendAction(groupA, raw as never);
-    const missing = await addFriendAction("no-such-group", raw as never);
+    const real = await saveMyDetailsAction(groupA, raw);
+    const missing = await saveMyDetailsAction("no-such-group", raw);
     expect(real).toEqual(missing);
+    expect(await loadMyDetailsAction(groupA)).toBeUndefined();
+    expect(await setDefaultCityAction(groupA, "Rome")).toEqual(
+      await setDefaultCityAction("no-such-group", "Rome"),
+    );
     expect(real).toEqual({ ok: false, error: "Group not found." });
     expect(await listFriendsOf(groupA)).toEqual([]);
     expect(await setMemberCapAction(groupA, 2)).toEqual(
@@ -373,10 +381,9 @@ describe("groups", () => {
     const token = await inviteFor(groupA);
     state.userId = "c";
     await joinGroupAction(token);
-    const entry = { ...raw, budget: "100" } as never;
-    expect((await addFriendAction(groupA, entry)).ok).toBe(true);
+    expect((await saveMyDetailsAction(groupA, raw)).ok).toBe(true);
     state.userId = "a";
-    expect((await loadState(groupA))?.friendNames).toEqual(["Robin"]);
+    expect((await loadState(groupA))?.friendNames).toEqual(["User c"]);
     await removeMemberAction(groupA, "c");
     expect((await loadState(groupA))?.friendNames).toEqual([]);
   });
